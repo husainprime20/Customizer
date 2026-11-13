@@ -25,7 +25,96 @@ ApplicationWindow {
         x = fitted.x;
         y = fitted.y;
     }
-    Component.onCompleted: fitToAvailableScreen()
+
+    function runSelftest() {
+        if (backend.busy) {
+            toast.show("Backend is busy, please wait.");
+            return;
+        }
+        let passed = 0;
+        let failed = 0;
+        const width = 40;
+
+        // Check 1: QML root objects exist
+        if (engine.rootObjects().length > 0) {
+            passed++;
+            toast.show("PASS: QML root object exists");
+        } else {
+            failed++;
+            toast.show("FAIL: QML root object missing");
+        }
+
+        // Check 2: Feature pages can be navigated
+        if (!backend.busy && Number.isInteger(window.navigatePage) && window.featurePages.length > 0) {
+            passed++;
+            toast.show("PASS: Feature pages accessible");
+        } else {
+            failed++;
+            toast.show("FAIL: Feature pages inaccessible");
+        }
+
+        // Check 3: Installs can be detected
+        if (!backend.busy) {
+            const installs = backend.detectInstalls();
+            if (installs.length > 0) {
+                passed++;
+                toast.show("PASS: BlueStacks installs detected (" + installs.length + ")");
+            } else {
+                failed++;
+                toast.show("WARN: No BlueStacks installs detected (may be normal if not installed)");
+            }
+        } else {
+            failed++;
+            toast.show("SKIP: Backend busy, skipping install detection");
+        }
+
+        // Check 4: Backend state is available
+        if (!backend.busy) {
+            const state = JSON.parse(backend.state());
+            if (state && state.sections) {
+                passed++;
+                toast.show("PASS: Backend state accessible (" + state.sections.length + " sections)");
+            } else {
+                failed++;
+                toast.show("FAIL: Backend state unavailable");
+            }
+        }
+
+        // Check 5: Theme is loadable
+        if (!backend.busy) {
+            const themeMode = backend.themeMode();
+            if (themeMode && themeMode !== "") {
+                passed++;
+                toast.show("PASS: Theme mode: " + themeMode);
+            } else {
+                failed++;
+                toast.show("WARN: No theme mode detected");
+            }
+        }
+
+        // Check 6: Gradient targets available
+        if (!backend.busy) {
+            const targets = backend.gradientTargets();
+            if (targets && targets.length > 0) {
+                passed++;
+                toast.show("PASS: Gradient targets available (" + targets.length + ")");
+            } else {
+                failed++;
+                toast.show("WARN: No gradient targets found");
+            }
+        }
+
+        // Summary
+        setTimeout(() => {
+            const summary = passed + "/" + (passed + failed) + " checks passed";
+            toast.show(summary);
+            if (failed === 0) {
+                toast.show("Selftest: ALL CHECKS PASSED", "green");
+            } else {
+                toast.show("Selftest: " + failed + " check(s) failed", "red");
+            }
+        }, 500);
+    }
     visible: true
     // Premium-Optimizer chrome: frameless window with the app's own topbar and
     // control box (startSystemMove / startSystemResize keep native snap+resize).
@@ -289,6 +378,11 @@ ApplicationWindow {
             enabled: !backend.busy
             onTriggered: { settingsPanel.currentTab = 2; settingsPanel.open(); }
         }
+        MenuItem {
+            text: qsTr("Selftest")
+            enabled: !backend.busy
+            onTriggered: runSelftest()
+        }
         MenuSeparator {}
         MenuItem { text: qsTr("Sign out"); enabled: !backend.busy; onTriggered: auth.signOut() }
     }
@@ -301,21 +395,48 @@ ApplicationWindow {
         visible: auth.authorized
         spacing: 10
         UpdateBanner { Layout.fillWidth: true; Layout.preferredHeight: visible ? implicitHeight : 0 }
+        // Page stack matching main.py's 4-section structure
         StackLayout {
             id: pages
             objectName: "studioPageStack"
             Layout.fillWidth: true; Layout.fillHeight: true
+
+            // Section 0: Dashboard / Overview
             DashboardPage { objectName: "studioDashboard"; onNavigate: (index) => window.navigatePage(index) }
-            ThemePage { objectName: "featureTheme" }
-            ResourcesPage { objectName: "featureResources" }
-            FpsPage { objectName: "featureFps" }
-            IntegrityPage { objectName: "featureIntegrity" }
-            BootVideoPage { objectName: "featureBoot" }
-            UiPage { objectName: "featureInterface"; onNotify: (msg) => toast.show(msg) }
-            RpcidPage { objectName: "featureRpc" }
-            GifRpcPage { objectName: "featureGif" }
-            WorkspacePage { objectName: "featureWorkspace"; onNavigate: (index) => window.navigatePage(index) }
-            DebloatPage { objectName: "featureDebloat"; onNotify: (msg) => toast.show(msg) }
+
+            // Section 1: Settings (general)
+            SettingsPanel {
+                id: settingsPanelCentral
+                objectName: "settingsPanel"
+                onNotify: (message) => toast.show(message)
+                visible: pages.currentIndex === 1
+            }
+
+            // Section 2: Patcher (theme, fps, resources, etc.)
+            StackLayout {
+                id: patcherPages
+                Layout.fillWidth: true; Layout.fillHeight: true
+                ThemePage { objectName: "featureTheme" }
+                ResourcesPage { objectName: "featureResources" }
+                FpsPage { objectName: "featureFps" }
+                IntegrityPage { objectName: "featureIntegrity" }
+                BootVideoPage { objectName: "featureBoot" }
+                UiPage { objectName: "featureInterface"; onNotify: (msg) => toast.show(msg) }
+                RpcidPage { objectName: "featureRpc" }
+                GifRpcPage { objectName: "featureGif" }
+                WorkspacePage { objectName: "featureWorkspace"; onNavigate: (index) => window.navigatePage(index) }
+                DebloatPage { objectName: "featureDebloat"; onNotify: (msg) => toast.show(msg) }
+            }
+            visible: pages.currentIndex === 2
+
+            // Section 3: About / Backups
+            StackLayout {
+                id: backupPages
+                Layout.fillWidth: true; Layout.fillHeight: true
+                AboutPage { objectName: "aboutPage" }
+                UpdatesPage { objectName: "updatesPage" }
+            }
+            visible: pages.currentIndex === 3
         }
         LogPanel {
             id: logPanel
