@@ -235,15 +235,13 @@ target_link_libraries(BSICustomizer PRIVATE bsi_7z bsi_zopfli)
 target_include_directories(BSICustomizer PRIVATE src)
 
 # ---------------------------------------------------------------------------
-# Optional build-time auth embed ("zip auth json"): the whole auth.json blob
-# comes from the ZLP_AUTH_JSON repository secret (BSIC_AUTH_JSON accepted as
-# an alias) and is baked into the EXE as :/bsic_auth/auth.json, so released
-# builds sign in with no sidecar file. Production release builds can require
-# this embed and treat it as authoritative, so a local auth.json or environment
-# override cannot replace the role policy. Development builds may omit it.
+# Optional build-time auth embed: the whole auth.json blob comes from the
+# ZLP_AUTH_JSON repository secret (BSIC_AUTH_JSON accepted as an alias) and is
+# baked into the EXE as :/bsic_auth/auth.json. Release builds may require this
+# embedded Auth0 policy and ignore local config/environment overrides.
 # ---------------------------------------------------------------------------
 option(BSI_REQUIRE_EMBEDDED_AUTH
-    "Fail closed unless Discord authorization config is embedded in this build" OFF)
+    "Fail closed unless a usable Auth0 authorization policy is embedded" OFF)
 set(BSI_AUTH_EMBED_DIR "${CMAKE_BINARY_DIR}/generated")
 set(BSI_AUTH_EMBED_JSON "${BSI_AUTH_EMBED_DIR}/auth.json")
 set(BSI_AUTH_BLOB "$ENV{ZLP_AUTH_JSON}")
@@ -251,19 +249,45 @@ if(BSI_AUTH_BLOB STREQUAL "")
     set(BSI_AUTH_BLOB "$ENV{BSIC_AUTH_JSON}")
 endif()
 if(BSI_REQUIRE_EMBEDDED_AUTH AND BSI_AUTH_BLOB STREQUAL "")
-    message(FATAL_ERROR "This build requires ZLP_AUTH_JSON (or BSIC_AUTH_JSON) so the authorization policy cannot be replaced by a local auth.json file.")
+    message(FATAL_ERROR "This build requires ZLP_AUTH_JSON (or BSIC_AUTH_JSON) with an Auth0 domain, client ID and allowlist.")
 endif()
 if(BSI_REQUIRE_EMBEDDED_AUTH)
-    string(JSON BSI_AUTH_DISCORD_TYPE ERROR_VARIABLE BSI_AUTH_PARSE_ERROR
-        TYPE "${BSI_AUTH_BLOB}" discord)
+    string(JSON BSI_AUTH0_TYPE ERROR_VARIABLE BSI_AUTH_PARSE_ERROR
+        TYPE "${BSI_AUTH_BLOB}" auth0)
     if(NOT BSI_AUTH_PARSE_ERROR STREQUAL "NOTFOUND"
-       OR NOT BSI_AUTH_DISCORD_TYPE STREQUAL "OBJECT")
-        message(FATAL_ERROR "ZLP_AUTH_JSON must be plain JSON with a discord object in a release build.")
+       OR NOT BSI_AUTH0_TYPE STREQUAL "OBJECT")
+        message(FATAL_ERROR "ZLP_AUTH_JSON must be plain JSON with an auth0 object in a release build.")
     endif()
-    string(JSON BSI_AUTH_CLIENT_SECRET ERROR_VARIABLE BSI_AUTH_JSON_ERROR
-        GET "${BSI_AUTH_BLOB}" discord clientSecret)
-    if(BSI_AUTH_JSON_ERROR STREQUAL "NOTFOUND" AND NOT BSI_AUTH_CLIENT_SECRET STREQUAL "")
-        message(FATAL_ERROR "Do not embed a Discord OAuth client secret in a desktop EXE. Configure the Discord app as a public PKCE client and leave discord.clientSecret empty.")
+    string(JSON BSI_AUTH0_DOMAIN ERROR_VARIABLE BSI_AUTH0_DOMAIN_ERROR
+        GET "${BSI_AUTH_BLOB}" auth0 domain)
+    string(JSON BSI_AUTH0_CLIENT_ID ERROR_VARIABLE BSI_AUTH0_CLIENT_ID_ERROR
+        GET "${BSI_AUTH_BLOB}" auth0 clientId)
+    if(NOT BSI_AUTH0_DOMAIN_ERROR STREQUAL "NOTFOUND"
+       OR BSI_AUTH0_DOMAIN STREQUAL ""
+       OR NOT BSI_AUTH0_CLIENT_ID_ERROR STREQUAL "NOTFOUND"
+       OR BSI_AUTH0_CLIENT_ID STREQUAL "")
+        message(FATAL_ERROR "The embedded Auth0 policy must set non-empty auth0.domain and auth0.clientId values.")
+    endif()
+
+    string(JSON BSI_AUTH0_CLIENT_SECRET ERROR_VARIABLE BSI_AUTH0_SECRET_ERROR
+        GET "${BSI_AUTH_BLOB}" auth0 clientSecret)
+    if(BSI_AUTH0_SECRET_ERROR STREQUAL "NOTFOUND" AND NOT BSI_AUTH0_CLIENT_SECRET STREQUAL "")
+        message(FATAL_ERROR "Do not embed an Auth0 client secret in a desktop EXE. Native applications must use public-client PKCE.")
+    endif()
+
+    set(BSI_AUTH0_HAS_ALLOWLIST OFF)
+    foreach(BSI_AUTH0_LIST_NAME allowedSubjects allowedEmails)
+        string(JSON BSI_AUTH0_LIST_TYPE ERROR_VARIABLE BSI_AUTH0_LIST_ERROR
+            TYPE "${BSI_AUTH_BLOB}" auth0 ${BSI_AUTH0_LIST_NAME})
+        if(BSI_AUTH0_LIST_ERROR STREQUAL "NOTFOUND" AND BSI_AUTH0_LIST_TYPE STREQUAL "ARRAY")
+            string(JSON BSI_AUTH0_LIST_LENGTH LENGTH "${BSI_AUTH_BLOB}" auth0 ${BSI_AUTH0_LIST_NAME})
+            if(BSI_AUTH0_LIST_LENGTH GREATER 0)
+                set(BSI_AUTH0_HAS_ALLOWLIST ON)
+            endif()
+        endif()
+    endforeach()
+    if(NOT BSI_AUTH0_HAS_ALLOWLIST)
+        message(FATAL_ERROR "The embedded Auth0 policy must include a non-empty auth0.allowedSubjects or auth0.allowedEmails array.")
     endif()
 endif()
 if(BSI_REQUIRE_EMBEDDED_AUTH)

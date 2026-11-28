@@ -28,7 +28,7 @@ assert.ok(qml.includes('Deploy player GUI components and icon families'));
 assert.ok(ctx.create(0).playerUi);
 assert.ok(qml.includes('skin-plan'));
 assert.ok(read('src/core/PlayerSkinCompiler.cpp').includes('No palette-only success was staged'));
-const login=read('src/qml/LoginGate.qml');for(const call of ['auth.startDiscord()','auth.continueSaved()','auth.completeManual(','auth.forgetSaved()']) assert.ok(login.includes(call));
+const login=read('src/qml/LoginGate.qml');for(const call of ['auth.startAuth0()','auth.continueSaved()','auth.completeManual(','auth.forgetSaved()']) assert.ok(login.includes(call));
 assert.ok(!login.includes('authorized = true'));assert.ok(read('src/qml/Theme.qml').includes('JetBrains Mono'));assert.ok(read('src/qml/Theme.qml').includes('Inter'));
 console.log('PASS: native 4.0.1 defaults, six independent editable drafts, icon variants, authorization/manual callback retention, explicit mapping guard and stale-plan invalidation.');
 

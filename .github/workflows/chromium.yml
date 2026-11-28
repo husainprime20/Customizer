@@ -61,7 +61,7 @@ jobs:
           cache: true
       - name: Configure Chromium build
         env:
-          # Same public-client / server-role policy as the native release.
+          # Same Auth0 public-client/allowlist policy as the native release.
           # Never upload an apparently usable bundle with sign-in unconfigured.
           ZLP_AUTH_JSON: ${{ secrets.ZLP_AUTH_JSON || secrets.BSIC_AUTH_JSON }}
         run: cmake -S . -B build-web -A x64 -DBSI_CHROMIUM_UI=ON -DBSI_TEST_QT5_REFERENCE=OFF -DBSI_BUILD_PORTABLE=OFF -DBSI_REQUIRE_EMBEDDED_AUTH=ON

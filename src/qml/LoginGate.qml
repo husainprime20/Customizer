@@ -12,7 +12,7 @@ Item {
     property var appWindow
     property bool hideResume: false
     property bool manualMode: false
-    function startDiscord() { const r = auth.startDiscord(); manualMode = r.Manual === true; }
+    function startAuth0() { const r = auth.startAuth0(); manualMode = r.Manual === true; }
     function finishManual() { if (callbackInput.text.trim().length) auth.completeManual(callbackInput.text.trim()); }
     Rectangle { anchors.fill: parent; color: Theme.window }
     ControlCenterBackdrop { anchors.fill: parent }
@@ -78,7 +78,7 @@ Item {
                 anchors.fill: parent; anchors.margins: 28; spacing: 16
                 Image { Layout.preferredWidth: 48; Layout.preferredHeight: 48; source: "img/app-icon.png" }
                 Label { text: qsTr("Welcome to your workspace."); color: Theme.text; font.family: Theme.headingFont; font.pixelSize: 25; font.letterSpacing: -.8; font.weight: Font.DemiBold; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                Label { Layout.fillWidth: true; text: qsTr("Sign in with Discord to verify your access. Your saved session is checked again before the tools unlock."); color: Theme.textDim; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.4 }
+                Label { Layout.fillWidth: true; text: qsTr("Sign in with Auth0 to verify your access. Your saved session is checked again before the tools unlock."); color: Theme.textDim; font.pixelSize: 13; wrapMode: Text.Wrap; lineHeight: 1.4 }
                 Rectangle {
                     visible: auth.hasSavedSession && !gate.hideResume
                     Layout.fillWidth: true; implicitHeight: savedColumn.implicitHeight + 28
@@ -89,7 +89,7 @@ Item {
                     radius: 12; border.color: Theme.borderStrong
                     ColumnLayout {
                         id: savedColumn; anchors.fill: parent; anchors.margins: 14; spacing: 10
-                        Label { Layout.fillWidth: true; text: auth.savedUser.DisplayName || auth.savedUser.Username || qsTr("Saved Discord session"); textFormat: Text.PlainText; color: Theme.text; font.bold: true; elide: Text.ElideRight }
+                        Label { Layout.fillWidth: true; text: auth.savedUser.DisplayName || auth.savedUser.Username || qsTr("Saved Auth0 session"); textFormat: Text.PlainText; color: Theme.text; font.bold: true; elide: Text.ElideRight }
                         Label { Layout.fillWidth: true; text: auth.savedMeta; color: Theme.textDim; font.pixelSize: 11; wrapMode: Text.Wrap }
                         RowLayout {
                             ActionButton { text: qsTr("Continue saved session"); accent: true; enabled: !auth.busy; onClicked: auth.continueSaved() }
@@ -97,18 +97,15 @@ Item {
                         }
                     }
                 }
-                ActionButton { objectName: "nativeDiscordLogin"; Layout.fillWidth: true; implicitHeight: 44; text: auth.busy ? qsTr("Verifying Discord…") : qsTr("Continue with Discord →"); accent: true; enabled: !auth.busy; onClicked: gate.startDiscord() }
+                ActionButton { objectName: "nativeAuth0Login"; Layout.fillWidth: true; implicitHeight: 44; text: auth.busy ? qsTr("Verifying Auth0…") : qsTr("Continue with Auth0 →"); accent: true; enabled: !auth.busy; onClicked: gate.startAuth0() }
                 ProgressBar { Layout.fillWidth: true; visible: auth.busy; indeterminate: auth.progressIndeterminate; value: auth.progress }
                 Label { Layout.fillWidth: true; visible: auth.note.length > 0; text: auth.note; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: auth.noteKind === "bad" ? Theme.danger : Theme.textDim; font.pixelSize: 12 }
                 StudioCheckBox { text: qsTr("Use manual callback"); checked: gate.manualMode; onToggled: gate.manualMode = checked }
                 ColumnLayout {
                     visible: gate.manualMode; Layout.fillWidth: true; spacing: 8
-                    Label { text: qsTr("Paste the Discord callback URL or code"); color: Theme.textDim; font.pixelSize: 12 }
-                    StudioTextField { id: callbackInput; Layout.fillWidth: true; placeholderText: qsTr("Authorization callback"); selectByMouse: true; onAccepted: gate.finishManual() }
+                    Label { text: qsTr("Paste the full Auth0 callback URL, including its state"); color: Theme.textDim; font.pixelSize: 12 }
+                    StudioTextField { id: callbackInput; Layout.fillWidth: true; placeholderText: qsTr("Auth0 callback URL"); selectByMouse: true; onAccepted: gate.finishManual() }
                     ActionButton { text: qsTr("Finish sign-in"); enabled: callbackInput.text.trim().length > 0; onClicked: gate.finishManual() }
-                }
-                Label { Layout.fillWidth: true; visible: auth.inviteUrl.length > 0; text: qsTr("Need access? Join the configured Discord server."); color: Theme.accentText; font.pixelSize: 12; wrapMode: Text.Wrap
-                    TapHandler { onTapped: Qt.openUrlExternally(auth.inviteUrl) }
                 }
                 Label { Layout.fillWidth: true; visible: auth.setupHint.length > 0 && auth.setupHint !== auth.note; text: auth.setupHint; color: Theme.warn; font.pixelSize: 11; wrapMode: Text.Wrap }
                 Label { text: qsTr("Protected by native authorization • No browser renderer"); color: Theme.textDim; font.pixelSize: 10 }

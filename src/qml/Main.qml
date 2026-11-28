@@ -381,7 +381,7 @@ ApplicationWindow {
 
     // ------------------------------------------------------------------
     // The sign-in gate. The card is up first; nothing behind it is usable
-    // until AuthManager verifies the Discord sign-in (and Backend refuses
+    // until AuthManager verifies the Auth0 sign-in (and Backend refuses
     // its actions either way).
     // ------------------------------------------------------------------
     LoginGate {

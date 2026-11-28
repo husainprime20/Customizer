@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QMap>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QImage>
@@ -25,6 +26,8 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QUrl>
+#include <QUrlQuery>
 
 #include <cstdio>
 
@@ -1970,11 +1973,10 @@ int runSelfTest()
     }
 
     // ------------------------------------------------------------------
-    // N) Discord sign-in gate (the Premium-Optimizer login system): session
-    //    envelope, PKCE math, config parsing and the Backend gate authority.
-    // ------------------------------------------------------------------
+    // N) Auth0 sign-in gate: session envelope, PKCE, Auth0 configuration,
+    //    current subject/email policy and native Backend gate authority.
     {
-        std::printf("[auth] Discord gate: session, PKCE, config, gate authority\n");
+        std::printf("[auth] Auth0 gate: session, PKCE, policy, config, gate authority\n");
 
         // ---- session envelope: sign, verify, tamper, clear ----
         QTemporaryDir authTmp;
@@ -1983,7 +1985,10 @@ int runSelfTest()
         check(!store.hasSaved(), "fresh store starts signed out");
 
         QVariantMap identity;
-        identity.insert(QStringLiteral("Id"), QStringLiteral("42"));
+        identity.insert(QStringLiteral("Id"), QStringLiteral("auth0|42"));
+        identity.insert(QStringLiteral("Subject"), QStringLiteral("auth0|42"));
+        identity.insert(QStringLiteral("Provider"), QStringLiteral("auth0"));
+        identity.insert(QStringLiteral("Auth0Domain"), QStringLiteral("unit-test.auth0.local"));
         identity.insert(QStringLiteral("Username"), QStringLiteral("mrpcgamer"));
         identity.insert(QStringLiteral("DisplayName"), QStringLiteral("MR.PC GAMER"));
         QString saveError;
@@ -1991,9 +1996,9 @@ int runSelfTest()
         {
             SessionStore reloaded(authTmp.path());
             check(reloaded.hasSaved(), "session verifies after reload");
-            check(reloaded.identity().value(QStringLiteral("Id")).toString()
-                      == QStringLiteral("42"),
-                  "identity round-trips");
+            check(reloaded.identity().value(QStringLiteral("Subject")).toString()
+                      == QStringLiteral("auth0|42"),
+                  "Auth0 identity round-trips");
 #ifdef Q_OS_WIN
             QString credentialError;
             check(reloaded.saveRefreshToken(QStringLiteral("test-refresh-token"),
@@ -2005,26 +2010,38 @@ int runSelfTest()
 #endif
         }
         {
-            QFile f(authTmp.path() + QStringLiteral("/session.json"));
-            f.open(QIODevice::ReadOnly);
-            QByteArray raw = f.readAll();
-            f.close();
+            QFile file(authTmp.path() + QStringLiteral("/session.json"));
+            file.open(QIODevice::ReadOnly);
+            QByteArray raw = file.readAll();
+            file.close();
             raw.replace("mrpcgamer", "attacker");
-            f.open(QIODevice::WriteOnly | QIODevice::Truncate);
-            f.write(raw);
-            f.close();
+            file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+            file.write(raw);
+            file.close();
             SessionStore tampered(authTmp.path());
             check(!tampered.hasSaved(), "edited session file is rejected");
         }
 
+        // Old provider credentials must not survive the Auth0 migration.
+        QTemporaryDir legacyTmp;
+        QFile legacyCredential(legacyTmp.path() + QStringLiteral("/discord-refresh.dpapi"));
+        legacyCredential.open(QIODevice::WriteOnly);
+        legacyCredential.write("obsolete-encrypted-credential");
+        legacyCredential.close();
+        {
+            SessionStore migrated(legacyTmp.path());
+            check(!QFile::exists(legacyTmp.path() + QStringLiteral("/discord-refresh.dpapi")),
+                  "legacy provider refresh credential is removed");
+        }
+
         // ---- token: purpose-bound, tamper-evident ----
-        const QString token = store.issueToken(QByteArrayLiteral("payload"),
-                                               QStringLiteral("test"));
-        check(store.verifyToken(token, QStringLiteral("test")) == QByteArrayLiteral("payload"),
+        const QString signedToken = store.issueToken(QByteArrayLiteral("payload"),
+                                                     QStringLiteral("test"));
+        check(store.verifyToken(signedToken, QStringLiteral("test")) == QByteArrayLiteral("payload"),
               "token verifies for its purpose");
-        check(store.verifyToken(token, QStringLiteral("other")).isEmpty(),
+        check(store.verifyToken(signedToken, QStringLiteral("other")).isEmpty(),
               "token is bound to its purpose");
-        check(store.verifyToken(token + QLatin1Char('x'), QStringLiteral("test")).isEmpty(),
+        check(store.verifyToken(signedToken + QLatin1Char('x'), QStringLiteral("test")).isEmpty(),
               "tampered token is rejected");
 
         // ---- PKCE: verifier -> S256 challenge ----
@@ -2035,178 +2052,163 @@ int runSelfTest()
                 .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
         check(AuthManager::pkceChallenge(verifier) == QString::fromLatin1(expected),
               "PKCE challenge is S256 of the verifier");
-        check(AuthManager::randomHex(16).length() == 32, "state is 16 hex bytes");
-        const QString invalidClientHelp = AuthManager::mapDiscordTokenError(
-            400, QByteArrayLiteral("{\"error\":\"invalid_client\"}"),
-            QStringLiteral("http://127.0.0.1:43713/auth/discord/callback"),
-            QStringLiteral("identify guilds.members.read"));
-        check(invalidClientHelp.contains(QStringLiteral("Public Client"))
-                  && !invalidClientHelp.contains(QStringLiteral("ZLP_AUTH_JSON")),
-              "invalid_client guidance points to public PKCE setup, not embedding a client secret");
+        check(AuthManager::randomHex(32).length() == 64, "OAuth state is 32 random bytes");
 
-        // ---- readCode (callback URL and bare code) ----
+        const QString clientHelp = AuthManager::mapAuth0TokenError(
+            400, QByteArrayLiteral("{\"error\":\"invalid_client\"}"),
+            QStringLiteral("http://127.0.0.1:43713/auth/auth0/callback"),
+            QStringLiteral("openid profile email offline_access"));
+        check(clientHelp.contains(QStringLiteral("Auth0"))
+                  && clientHelp.contains(QStringLiteral("PKCE"))
+                  && clientHelp.contains(QStringLiteral("Do not add a client secret")),
+              "invalid-client guidance keeps the desktop app on public-client PKCE");
+
+        // ---- callback URL parsing; the flow additionally requires a state match ----
         QString code, state;
-        AuthManager::readCode(QStringLiteral("http://127.0.0.1:43713/auth/discord/callback"
+        AuthManager::readCode(QStringLiteral("http://127.0.0.1:43713/auth/auth0/callback"
                                              "?code=abc123&state=deadbeef"),
                               code, state);
         check(code == QLatin1String("abc123") && state == QLatin1String("deadbeef"),
-              "callback URL parses into code + state");
+              "Auth0 callback URL parses into code + state");
         AuthManager::readCode(QStringLiteral("only-a-code"), code, state);
-        check(code == QLatin1String("only-a-code") && state.isEmpty(), "bare code accepted");
+        check(code == QLatin1String("only-a-code") && state.isEmpty(),
+              "bare code parsing does not invent a state");
+
+        // ---- access policy: exact subject or a live verified email ----
+        AuthManager::Config policy;
+        policy.allowedSubjects = { QStringLiteral("auth0|developer") };
+        policy.allowedEmails = { QStringLiteral("dev@example.com") };
+        QString accessVia;
+        check(AuthManager::allowedByPolicy(policy, QStringLiteral("auth0|developer"),
+                                           QStringLiteral("other@example.com"), false,
+                                           &accessVia)
+                  && accessVia == QLatin1String("subject"),
+              "an exact Auth0 subject grants regardless of email verification");
+        check(AuthManager::allowedByPolicy(policy, QStringLiteral("auth0|another"),
+                                           QStringLiteral("DEV@example.com"), true,
+                                           &accessVia)
+                  && accessVia == QLatin1String("verified email"),
+              "verified email allowlist comparison is case-insensitive");
+        check(!AuthManager::allowedByPolicy(policy, QStringLiteral("auth0|another"),
+                                            QStringLiteral("dev@example.com"), false,
+                                            &accessVia),
+              "an unverified email never passes the email allowlist");
+        check(!AuthManager::allowedByPolicy(policy, QStringLiteral("auth0|Developer"),
+                                            QStringLiteral("other@example.com"), true,
+                                            &accessVia),
+              "Auth0 subject matching is exact and case-sensitive");
+
+        const QStringList authEnvNames {
+            QStringLiteral("ZLP_AUTH_JSON"), QStringLiteral("BSIC_AUTH_JSON"),
+            QStringLiteral("BSIC_AUTH_FILE"), QStringLiteral("BSIC_AUTH0_DOMAIN"),
+            QStringLiteral("BSIC_AUTH0_CLIENT_ID"), QStringLiteral("BSIC_AUTH0_ALLOWED_SUBJECTS"),
+            QStringLiteral("BSIC_AUTH0_ALLOWED_EMAILS"), QStringLiteral("BSIC_AUTH0_REDIRECT_PORT"),
+            QStringLiteral("BSIC_AUTH0_SCOPE"), QStringLiteral("BSIC_AUTH0_CONNECTION")
+        };
+        QMap<QString, QByteArray> previousAuthEnv;
+        for (const QString &name : authEnvNames)
+            previousAuthEnv.insert(name, qgetenv(name.toLocal8Bit().constData()));
+        const auto restoreAuthEnv = [&]() {
+            for (auto it = previousAuthEnv.constBegin(); it != previousAuthEnv.constEnd(); ++it) {
+                const QByteArray key = it.key().toLocal8Bit();
+                if (it.value().isNull())
+                    qunsetenv(key.constData());
+                else
+                    qputenv(key.constData(), it.value());
+            }
+        };
 
 #ifdef BSI_ENFORCE_EMBEDDED_AUTH
-        // Shipped builds must ignore untrusted local config and env overrides.
+        // A shipped build must ignore untrusted local blobs and per-field overrides.
         const AuthManager::Config lockedConfig = AuthManager::loadConfig();
-        check(lockedConfig.configured && lockedConfig.sourceFile.contains(QStringLiteral("embedded")),
-              "release authentication policy comes from the embedded config");
+        check(lockedConfig.configured && !lockedConfig.domain.isEmpty()
+                  && !lockedConfig.clientId.isEmpty()
+                  && (!lockedConfig.allowedSubjects.isEmpty() || !lockedConfig.allowedEmails.isEmpty())
+                  && lockedConfig.sourceFile.contains(QStringLiteral("embedded")),
+              "release sign-in policy is a configured embedded Auth0 allowlist");
         qputenv("ZLP_AUTH_JSON",
-                QByteArrayLiteral("{\"discord\":{\"clientId\":\"attacker-client\","
-                                  "\"allowUsers\":[\"attacker\"]}}"));
-        qputenv("BSIC_DISCORD_ALLOW_USERS", QByteArrayLiteral("attacker"));
+                QByteArrayLiteral("{\"auth0\":{\"domain\":\"attacker.auth0.com\","
+                                  "\"clientId\":\"attacker-client\","
+                                  "\"allowedSubjects\":[\"attacker\"]}}"));
+        qputenv("BSIC_AUTH0_ALLOWED_SUBJECTS", QByteArrayLiteral("attacker"));
         const AuthManager::Config afterOverride = AuthManager::loadConfig();
-        check(afterOverride.clientId == lockedConfig.clientId
-                  && afterOverride.allowUsers == lockedConfig.allowUsers,
-              "release policy cannot be replaced by a sidecar environment override");
-        qunsetenv("ZLP_AUTH_JSON");
-        qunsetenv("BSIC_DISCORD_ALLOW_USERS");
+        check(afterOverride.domain == lockedConfig.domain
+                  && afterOverride.clientId == lockedConfig.clientId
+                  && afterOverride.allowedSubjects == lockedConfig.allowedSubjects
+                  && afterOverride.allowedEmails == lockedConfig.allowedEmails,
+              "release Auth0 domain, client and allowlist ignore local overrides");
+        restoreAuthEnv();
 #else
-        // ---- config from env (restored afterwards) ----
-        const QByteArray oldClient = qgetenv("BSIC_DISCORD_CLIENT_ID");
-        const QByteArray oldAllow = qgetenv("BSIC_DISCORD_ALLOW_USERS");
-        const QByteArray oldPort = qgetenv("BSIC_DISCORD_REDIRECT_PORT");
-        const QByteArray oldBlob = qgetenv("ZLP_AUTH_JSON");
-        qputenv("BSIC_DISCORD_CLIENT_ID", QByteArrayLiteral("fake-client-id"));
-        qputenv("BSIC_DISCORD_ALLOW_USERS", QByteArrayLiteral("111, 222;333"));
-        qputenv("BSIC_DISCORD_REDIRECT_PORT", QByteArrayLiteral("43713"));
-        {
-            const AuthManager::Config cfg = AuthManager::loadConfig();
-            check(cfg.configured, "client id configures Discord sign-in");
-            check(cfg.allowUsers.size() == 3 && cfg.allowUsers.contains(QStringLiteral("222")),
-                  "dev allowlist parses comma/semicolon lists");
-            check(cfg.redirectUri
-                      == QLatin1String("http://127.0.0.1:43713/auth/discord/callback"),
-                  "redirect URI is the portal string (127.0.0.1, not localhost)");
-            check(!cfg.setupHint.contains(QStringLiteral("not configured")),
-                  "configured builds get a source line instead of a setup hint");
+        // ---- Auth0 config blob and environment override precedence ----
+        for (const QString &name : authEnvNames) {
+            if (name != QLatin1String("BSIC_AUTH_FILE"))
+                qunsetenv(name.toLocal8Bit().constData());
         }
-
-        // ---- the whole auth.json as one blob: $ZLP_AUTH_JSON ----
-        // (the name the CI secret carries; wins over any file/embedded config,
-        // so this stays deterministic even when the build embeds a real blob.
-        // Per-field BSIC_DISCORD_* env vars still override it, so clear those
-        // for the duration of this block.)
-        qunsetenv("BSIC_DISCORD_REDIRECT_PORT");
-        qunsetenv("BSIC_DISCORD_CLIENT_ID");
-        qunsetenv("BSIC_DISCORD_ALLOW_USERS");
         qputenv("ZLP_AUTH_JSON",
-                QByteArrayLiteral("{\"discord\":{\"clientId\":\"zip-client\","
-                                  "\"allowUsers\":[\"777\"]}}"));
+                QByteArrayLiteral("{\"auth0\":{\"domain\":\"https://tenant.example.auth0.com/\","
+                                  "\"clientId\":\"json-client\",\"redirectPort\":43714,"
+                                  "\"scope\":\"profile,openid email\","
+                                  "\"allowedSubjects\":[\"auth0|json-user\"],"
+                                  "\"allowedEmails\":[\"DEV@Example.com\"]}}"));
         {
             const AuthManager::Config cfg = AuthManager::loadConfig();
-            check(cfg.configured && cfg.clientId == QLatin1String("zip-client"),
-                  "the ZLP_AUTH_JSON blob is the whole auth.json config");
-            check(cfg.allowUsers == QStringList { QStringLiteral("777") },
-                  "the blob's allowlist wins over files and other sources");
+            check(cfg.configured && cfg.domain == QLatin1String("tenant.example.auth0.com")
+                      && cfg.clientId == QLatin1String("json-client"),
+                  "Auth0 JSON config accepts a tenant URL and normalizes it to HTTPS host");
+            check(cfg.allowedSubjects == QStringList { QStringLiteral("auth0|json-user") }
+                      && cfg.allowedEmails == QStringList { QStringLiteral("dev@example.com") },
+                  "Auth0 subject and normalized email allowlists parse from the blob");
             check(cfg.redirectUri
-                      == QLatin1String("http://127.0.0.1:43713/auth/discord/callback"),
-                  "a blob without redirectPort falls back to the registered 43713 default");
+                      == QLatin1String("http://127.0.0.1:43714/auth/auth0/callback"),
+                  "configured callback uses the exact loopback port and Auth0 path");
+            check(cfg.scope.contains(QLatin1String("openid"))
+                      && cfg.scope.contains(QLatin1String("offline_access")),
+                  "Auth0 scope always includes OIDC identity and refresh-token grants");
             check(cfg.sourceFile.contains(QLatin1String("ZLP_AUTH_JSON")),
-                  "the setup line names the blob as the config source");
-        }
-        {
-            // Build-time embed: the release workflow bakes the same blob into
-            // the EXE from the ZLP_AUTH_JSON secret. Whatever was baked must
-            // parse as an auth.json.
-            const QByteArray embedded = AuthManager::embeddedAuthJson();
-            if (!embedded.isEmpty()) {
-                const AuthManager::Config embeddedCfg = AuthManager::loadConfig();
-                check(embeddedCfg.configured && !embeddedCfg.clientId.isEmpty(),
-                      "the build-time embedded ZLP_AUTH_JSON blob parses and configures sign-in");
-            }
+                  "setup source identifies the whole-auth configuration blob");
         }
 
-        // ---- server role gate (Premium-Optimizer auth.json shape) ----
-        // guildId + roles + requiredTier must grant access without any
-        // allowUsers entry, and a scope mangled into markdown by a chat app
-        // must be repaired before it reaches Discord.
-        qputenv("ZLP_AUTH_JSON",
-                QByteArrayLiteral("{\"discord\":{"
-                                  "\"clientId\":\"role-client\","
-                                  "\"scope\":\"identify [guilds.members.read]"
-                                  "(http://guilds.members.read)\","
-                                  "\"guildId\":\"1380048834876674108\","
-                                  "\"requiredTier\":\"Dev\","
-                                  "\"roles\":{\"1488215210010611932\":"
-                                  "{\"tier\":\"Dev\",\"label\":\"Dev\"}},"
-                                  "\"inviteUrl\":\"[https://discord.gg/5qkKPRZkWa]"
-                                  "(https://discord.gg/5qkKPRZkWa)\""
-                                  "}}"));
+        qputenv("BSIC_AUTH0_DOMAIN", QByteArrayLiteral("https://override.example.auth0.com"));
+        qputenv("BSIC_AUTH0_CLIENT_ID", QByteArrayLiteral("env-client"));
+        qputenv("BSIC_AUTH0_ALLOWED_SUBJECTS",
+                QByteArrayLiteral("auth0|one, auth0|two;auth0|three"));
+        qputenv("BSIC_AUTH0_ALLOWED_EMAILS",
+                QByteArrayLiteral("Ops@Example.com; dev@example.com"));
+        qputenv("BSIC_AUTH0_REDIRECT_PORT", QByteArrayLiteral("43713"));
+        qputenv("BSIC_AUTH0_CONNECTION", QByteArrayLiteral("google-oauth2"));
         {
             const AuthManager::Config cfg = AuthManager::loadConfig();
-            check(cfg.configured, "a role-gated blob configures sign-in with no allowlist");
-            check(cfg.roleGateConfigured(), "guildId + roles enable the role gate");
-            check(cfg.guildId == QLatin1String("1380048834876674108"),
-                  "discord.guildId parses");
-            check(cfg.requiredTier == QLatin1String("Dev"),
-                  "discord.requiredTier parses");
-            check(cfg.roles.value(QStringLiteral("1488215210010611932")) == QLatin1String("Dev"),
-                  "discord.roles parses the {tier,label} object form");
-            check(cfg.scope == QLatin1String("identify guilds.members.read"),
-                  "a markdown-mangled scope is repaired to space-separated scopes");
-            check(cfg.inviteUrl == QLatin1String("https://discord.gg/5qkKPRZkWa"),
-                  "a markdown-mangled invite URL is repaired");
-            check(!cfg.setupHint.contains(QStringLiteral("No dev access gate")),
-                  "the role gate suppresses the no-gate setup hint");
-
-            QString tier;
-            QString roleId;
-            check(AuthManager::tierForRoles(cfg,
-                                            QStringList { QStringLiteral("1488215210010611932") },
-                                            &tier, &roleId)
-                      && tier == QLatin1String("Dev")
-                      && roleId == QLatin1String("1488215210010611932"),
-                  "holding a listed role grants its tier");
-            check(!AuthManager::tierForRoles(cfg,
-                                             QStringList { QStringLiteral("999999999999999999") }),
-                  "a role outside discord.roles is rejected");
-
-            AuthManager::Config wrongTier = cfg;
-            wrongTier.requiredTier = QStringLiteral("Mod");
-            check(!AuthManager::tierForRoles(
-                      wrongTier, QStringList { QStringLiteral("1488215210010611932") }),
-                  "a role below discord.requiredTier is rejected");
-
-            AuthManager::Config anyRole = cfg;
-            anyRole.requiredTier.clear();
-            check(AuthManager::tierForRoles(
-                      anyRole, QStringList { QStringLiteral("1488215210010611932") }),
-                  "an empty requiredTier accepts any listed role");
-
-            AuthManager::Config idOnly = cfg;
-            idOnly.roles.clear();
-            idOnly.roles.insert(QStringLiteral("1488215210010611932"), QString());
-            check(AuthManager::tierForRoles(
-                      idOnly, QStringList { QStringLiteral("1488215210010611932") }),
-                  "a role listed without a tier is an explicit grant");
+            check(cfg.configured && cfg.domain == QLatin1String("override.example.auth0.com")
+                      && cfg.clientId == QLatin1String("env-client"),
+                  "development Auth0 field overrides take precedence over the JSON blob");
+            check(cfg.allowedSubjects.size() == 3
+                      && cfg.allowedSubjects.contains(QStringLiteral("auth0|two"))
+                      && cfg.allowedEmails.contains(QStringLiteral("ops@example.com")),
+                  "environment allowlists split comma/semicolon values and normalize emails");
+            check(cfg.connection == QLatin1String("google-oauth2"),
+                  "optional Auth0 connection name is loaded");
         }
-
-        // A secret pasted as a ```json fence (and a numeric client id) still
-        // has to parse - both are common copy/paste accidents.
-        qputenv("ZLP_AUTH_JSON",
-                QByteArrayLiteral("```json\n{\"discord\":{\"clientId\":123456789,"
-                                  "\"allowUsers\":[\"555\"]}}\n```"));
         {
-            const AuthManager::Config cfg = AuthManager::loadConfig();
-            check(cfg.configured && cfg.clientId == QLatin1String("123456789"),
-                  "a code-fenced blob with a numeric clientId still parses");
+            QTemporaryDir urlTmp;
+            AuthManager urlAuth(urlTmp.path());
+            const QUrl authorize(urlAuth.authorizeUrl(QStringLiteral("state-value"),
+                                                       AuthManager::pkceChallenge(QStringLiteral("test-verifier"))));
+            const QUrlQuery query(authorize);
+            check(authorize.host() == QLatin1String("override.example.auth0.com")
+                      && authorize.path() == QLatin1String("/authorize")
+                      && query.queryItemValue(QStringLiteral("client_id")) == QLatin1String("env-client")
+                      && query.queryItemValue(QStringLiteral("state")) == QLatin1String("state-value")
+                      && query.queryItemValue(QStringLiteral("code_challenge_method")) == QLatin1String("S256")
+                      && query.queryItemValue(QStringLiteral("connection")) == QLatin1String("google-oauth2"),
+                  "authorize URL targets Auth0 and carries client, state, S256 and optional connection");
         }
-        qunsetenv("ZLP_AUTH_JSON");
-        // The gate blocks below were written against the env config set above
-        // (the staged "111" session must stay on the allowlist for the
-        // one-click continue check), so put that env back.
-        qputenv("BSIC_DISCORD_CLIENT_ID", QByteArrayLiteral("fake-client-id"));
-        qputenv("BSIC_DISCORD_ALLOW_USERS", QByteArrayLiteral("111, 222;333"));
-        qputenv("BSIC_DISCORD_REDIRECT_PORT", QByteArrayLiteral("43713"));
+
+        // Stable fake values for backend/session tests below; no network is used.
+        qputenv("BSIC_AUTH0_DOMAIN", QByteArrayLiteral("https://unit-test.auth0.local"));
+        qputenv("BSIC_AUTH0_CLIENT_ID", QByteArrayLiteral("offline-test-client"));
+        qputenv("BSIC_AUTH0_ALLOWED_SUBJECTS", QByteArrayLiteral("auth0|111"));
+        qputenv("BSIC_AUTH0_ALLOWED_EMAILS", QByteArrayLiteral("dev@example.com"));
+        qputenv("BSIC_AUTH0_REDIRECT_PORT", QByteArrayLiteral("43713"));
 #endif // BSI_ENFORCE_EMBEDDED_AUTH
 
         // ---- gate authority: Backend refuses while the gate is closed ----
@@ -2221,64 +2223,62 @@ int runSelfTest()
             check(!refused.value(QStringLiteral("ok")).toBool()
                       && refused.value(QStringLiteral("error"))
                              .toString()
-                             .contains(QStringLiteral("Sign in with Discord")),
-                  "Backend refuses patching while the Discord gate is closed");
+                             .contains(QStringLiteral("Sign in with Auth0")),
+                  "Backend refuses patching while the Auth0 gate is closed");
             for (const auto &startupResult : {gated.dllStartupInspect(QStringLiteral("zlag.dll"), QStringLiteral("zlag_init")),
                       gated.dllStartupApply(QStringLiteral("zlag.dll"), {}, {}, true, QStringLiteral("zlag_init")), gated.dllStartupRestore()}) {
                 check(!startupResult.value("ok").toBool()
-                          && startupResult.value("error").toString().contains(QStringLiteral("Sign in with Discord")),
-                      "regular-DLL inspect/apply/restore respect the native Discord gate before file access");
+                          && startupResult.value("error").toString().contains(QStringLiteral("Sign in with Auth0")),
+                      "regular-DLL inspect/apply/restore respect the native Auth0 gate before file access");
             }
             for (const auto &shaderResult : {gated.shadersInspect(),
                       gated.shadersApply(QStringLiteral("qt-5.15.2"), {}, {}, {}, true),
                       gated.shadersRemove({}, {}, true), gated.shadersRecover({}, true)}) {
                 check(!shaderResult.value("ok").toBool()
-                          && shaderResult.value("error").toString().contains(QStringLiteral("Sign in with Discord")),
+                          && shaderResult.value("error").toString().contains(QStringLiteral("Sign in with Auth0")),
                       "native shader inspect/install/remove/recover respect authorization before file access");
             }
             Backend ungated(&gateSettings);
             check(ungated.patchThemeQml().value(QStringLiteral("error")).toString()
-                      != QStringLiteral("Sign in with Discord to unlock BSI Customizer."),
+                      != QStringLiteral("Sign in with Auth0 to unlock BSI Customizer."),
                   "Backend without an AuthManager stays ungated (tests/scripts)");
         }
 
-        // ---- a saved identity without a live Discord credential fails closed ----
+        // ---- old provider and unsigned cached identity cannot open the gate ----
         {
+            const AuthManager::Config activeConfig = AuthManager::loadConfig();
+            QTemporaryDir legacyIdentityTmp;
+            SessionStore legacyIdentity(legacyIdentityTmp.path());
+            QVariantMap oldIdentity;
+            oldIdentity.insert(QStringLiteral("Id"), QStringLiteral("old-provider-user"));
+            oldIdentity.insert(QStringLiteral("Provider"), QStringLiteral("discord"));
+            oldIdentity.insert(QStringLiteral("Username"), QStringLiteral("legacy"));
+            check(legacyIdentity.saveIdentity(oldIdentity, &saveError), "legacy identity staged");
+            AuthManager migrated(legacyIdentityTmp.path());
+            check(!migrated.hasSavedSession() && !migrated.isAuthorized(),
+                  "legacy provider identity is discarded instead of reused for Auth0");
+
             QTemporaryDir savedTmp;
             SessionStore staged(savedTmp.path());
             QVariantMap mine;
-            mine.insert(QStringLiteral("Id"), QStringLiteral("111"));
+            mine.insert(QStringLiteral("Id"), QStringLiteral("auth0|111"));
+            mine.insert(QStringLiteral("Subject"), QStringLiteral("auth0|111"));
+            mine.insert(QStringLiteral("Provider"), QStringLiteral("auth0"));
+            mine.insert(QStringLiteral("Auth0Domain"), activeConfig.domain);
             mine.insert(QStringLiteral("Username"), QStringLiteral("mrpcgamer"));
             mine.insert(QStringLiteral("DisplayName"), QStringLiteral("MR.PC GAMER"));
-            check(staged.saveIdentity(mine, &saveError), "gate identity staged");
+            check(staged.saveIdentity(mine, &saveError), "Auth0 gate identity staged");
             staged.clearRefreshToken();
             AuthManager gate(savedTmp.path());
-            check(gate.hasSavedSession(), "gate can display the saved account name");
-            QCoreApplication::processEvents(); // run startup validation (no network without token)
+            check(gate.hasSavedSession(), "gate can display the saved Auth0 account name");
+            QCoreApplication::processEvents(); // startup validation exits without a token/network
             check(!gate.isAuthorized(),
-                  "a locally saved identity cannot open the gate without live Discord verification");
+                  "a locally saved Auth0 identity cannot open the gate without live verification");
             gate.signOut();
             check(!gate.hasSavedSession(), "sign-out removes the saved identity and credential");
         }
 
-#ifndef BSI_ENFORCE_EMBEDDED_AUTH
-        if (oldClient.isNull())
-            qunsetenv("BSIC_DISCORD_CLIENT_ID");
-        else
-            qputenv("BSIC_DISCORD_CLIENT_ID", oldClient);
-        if (oldAllow.isNull())
-            qunsetenv("BSIC_DISCORD_ALLOW_USERS");
-        else
-            qputenv("BSIC_DISCORD_ALLOW_USERS", oldAllow);
-        if (oldPort.isNull())
-            qunsetenv("BSIC_DISCORD_REDIRECT_PORT");
-        else
-            qputenv("BSIC_DISCORD_REDIRECT_PORT", oldPort);
-        if (oldBlob.isNull())
-            qunsetenv("ZLP_AUTH_JSON");
-        else
-            qputenv("ZLP_AUTH_JSON", oldBlob);
-#endif // BSI_ENFORCE_EMBEDDED_AUTH
+        restoreAuthEnv();
     }
 
 #ifdef BSI_EXE_TEST_FILE

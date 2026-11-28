@@ -69,9 +69,8 @@ QtObject {
  property bool progressIndeterminate: false
  property string note: ""
  property string noteKind: ""
- property string inviteUrl: ""
  property string setupHint: ""
- function startDiscord() { return {Manual:true}; }
+ function startAuth0() { return {Manual:true}; }
  function continueSaved() {}
  function completeManual(value) {}
  function forgetSaved() {}
@@ -148,7 +147,7 @@ Window {
     for w,h in [(1100,720),(1420,920),(980,640)]:
         window.resize(w,h);QTest.qWait(50)
     QMetaObject.invokeMethod(window,"showLogin");QTest.qWait(50)
-    assert named("nativeDiscordLogin") is not None
+    assert named("nativeAuth0Login") is not None
     assert not errors,errors
     # Full production shell with mock services: no production auth bypass.
     # Only the fixture Auth QtObject changes. All real C++ engines are tested separately.

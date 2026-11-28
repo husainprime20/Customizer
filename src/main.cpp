@@ -436,8 +436,8 @@ int main(int argc, char *argv[])
     }
     Backend backend(&settings);
     SysInfo sysinfo;
-    // The Discord sign-in gate (Premium-Optimizer login system). Backend
-    // refuses its actions until auth verifies a sign-in; the login card in
+    // The Auth0 sign-in gate. Backend refuses its actions until AuthManager
+    // verifies a sign-in; the login card in
     // QML is only the UX side of it.
     AuthManager auth;
     backend.setAuthManager(&auth);

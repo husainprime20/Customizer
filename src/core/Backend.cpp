@@ -212,8 +212,7 @@ void Backend::setAuthManager(AuthManager *auth)
 bool Backend::actionsLocked() const
 {
     // No AuthManager attached (tests, scripts) -> ungated. With one attached,
-    // the Discord sign-in must be verified first - same authority rule as
-    // FalcoForge's Core::needsPaidAccess.
+    // the Auth0 sign-in must be verified first; the renderer is not authority.
     return m_busy || (m_auth && !m_auth->isAuthorized());
 }
 
@@ -224,13 +223,13 @@ QVariantMap Backend::lockedMap() const
     QVariantMap locked;
     locked.insert(QStringLiteral("ok"), false);
     locked.insert(QStringLiteral("error"),
-                  QStringLiteral("Sign in with Discord to unlock BSI Customizer."));
+                  QStringLiteral("Sign in with Auth0 to unlock BSI Customizer."));
     locked.insert(QStringLiteral("message"),
-                  QStringLiteral("Sign in with Discord to unlock BSI Customizer."));
+                  QStringLiteral("Sign in with Auth0 to unlock BSI Customizer."));
     // QML reads `msg` from every apply result (the toast uses it), so the
     // locked short-circuit must carry one too.
     locked.insert(QStringLiteral("msg"),
-                  QStringLiteral("Sign in with Discord to unlock BSI Customizer."));
+                  QStringLiteral("Sign in with Auth0 to unlock BSI Customizer."));
     return locked;
 }
 

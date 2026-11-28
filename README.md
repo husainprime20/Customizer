@@ -3,7 +3,7 @@
 [![CI](https://github.com/MrPcGamerYT/BSI-Customizer/actions/workflows/ci.yml/badge.svg)](https://github.com/MrPcGamerYT/BSI-Customizer/actions/workflows/ci.yml)
 
 Windows desktop customizer for **BlueStacks / MSI App Player**, with a
-Forge-inspired dark workspace, the existing C++ patch engines and Discord sign-in.
+Forge-inspired dark workspace, the existing C++ patch engines and Auth0 sign-in.
 The source version is **4.0.1**; that label does not mean this exact source snapshot
 has been published as a release. Check the build's commit and verification results
 before downloading.
@@ -18,8 +18,8 @@ before downloading.
 - **Legacy frontend:** the HTML workspace is retained for compatibility development
   only. Build with `BSI_CHROMIUM_UI=ON` and explicitly launch `--web-ui` to use it;
   `--native-ui` still forces the native shell.
-- **Authorization:** the redesigned native login retains Discord, saved-session
-  revalidation and manual callback flows. UI styling does not bypass backend guards.
+- **Authorization:** the redesigned native login uses Auth0, saved-session
+  revalidation and a state-checked manual callback. UI styling does not bypass backend guards.
 
 The shell has a stable labelled sidebar, graphite surfaces, a subtle gradient
 background, backend activity logs and these navigation groups:
@@ -114,21 +114,20 @@ patching invalidates the EXE signature. No payload DLL is included or certified.
 See [the feature, recovery and verification guide](docs/DLL-STARTUP.md) and
 [the supplied-script safety review](docs/DLL-STARTUP-REVIEW.md).
 
-## Sign-in gate (Discord only)
+## Sign-in gate (Auth0)
 
-This is a private dev tool: the app opens on the Premium-Optimizer-style
-sign-in card with **one option - Continue with Discord**. When a Discord
-server role gate is configured (`discord.guildId` + `discord.roles` +
-`discord.requiredTier`), Discord's current membership and role are checked on
-every sign-in and every app launch; a local allowlist is only used when no role
-gate is configured. The flow is OAuth2 PKCE with a `127.0.0.1:43713` loopback
-callback (paste-the-link fallback). The saved identity is never enough to open
-the app: Windows DPAPI protects the refresh token, which is refreshed and
-validated against Discord before the gate opens. The gate is enforced in C++
-(`AuthManager` + `Backend` guards), not only in the UI. Release builds require
-an embedded server-role policy and ignore local auth-file/environment overrides;
-see [docs/AUTH.md](docs/AUTH.md) for the security limits of a client-side gate.
-Setup: [docs/AUTH.md](docs/AUTH.md) and `auth.example.json`.
+The app opens on the native sign-in card with **Continue with Auth0**. The
+public-client OAuth flow uses Authorization Code + PKCE and a
+`127.0.0.1:43713` callback. Access is limited to configured Auth0 subjects or
+verified email addresses; both the identity and current allowlist are checked
+on every sign-in and every app launch. A saved identity alone cannot unlock
+the app: Windows DPAPI protects the refresh token and Auth0 is contacted again
+before saved access is restored. The gate is enforced in C++ (`AuthManager` +
+`Backend` guards), not only in the UI. Release builds require an embedded Auth0
+policy and ignore local auth-file/environment overrides. Discord Rich Presence
+and the optional Discord-backed updater are separate features, not sign-in.
+See [docs/AUTH.md](docs/AUTH.md) and `auth.example.json` for setup and the
+limits of a client-side gate.
 
 ## Downloads: installer, single EXE and test bundles
 
@@ -155,8 +154,8 @@ The portable launcher bundles the native application runtime, including Qt/QML
 plugins, SVG support and VC runtime dependencies. Chromium is bundled only in
 explicitly enabled legacy builds. It extracts into a private
 temporary directory and cleans up on normal exit; it does not download the runtime
-on launch. This is **not** an offline authorization bypass: Discord sign-in still
-requires network access. The running portable EXE cannot overwrite itself; the
+on launch. This is **not** an offline authorization bypass: Auth0 sign-in and
+saved-session revalidation require network access. The running portable EXE cannot overwrite itself; the
 configured updater uses the installer to replace installed files.
 
 See [the portable workflow/build guide](docs/PORTABLE.md) and
@@ -1199,7 +1198,7 @@ Compatibility is version-adaptive, not a guarantee for every past/future build: 
 The QML frontend is the default (`BSI_CHROMIUM_UI=OFF`). To build the optional legacy HTML frontend, explicitly enable `BSI_CHROMIUM_UI=ON`. Install
 Qt WebEngine, WebChannel, Positioning, SerialPort (Positioning plugin dependency)
 and Multimedia development modules when
-building it locally. The existing Discord login and C++ engines are unchanged.
+building it locally. Auth0 login and the C++ engines are shared across both frontends.
 The standard portable/installer workflows include the complete runtime.
 `--web-ui` selects the legacy frontend when compiled in; `--native-ui` forces QML; `BSI_CHROMIUM_UI=OFF` is an
 native-only build (the standard distribution default). See [UI/engine mapping](docs/UNIFIED-UI.md)

@@ -43,11 +43,13 @@ int runWebBridgeAccessTest()
     // A downloadable Chromium bundle must be sign-in ready without a sidecar
     // auth.json or configure-time environment surviving on the user's PC.
     const auto config = AuthManager::loadConfig();
-    const bool policyReady = auth.configured() && config.roleGateConfigured()
+    const bool policyReady = auth.configured() && !config.domain.isEmpty()
+        && !config.clientId.isEmpty()
+        && (!config.allowedSubjects.isEmpty() || !config.allowedEmails.isEmpty())
         && config.sourceFile.contains(QStringLiteral("embedded"))
-        && !AuthManager::embeddedAuthJson().isEmpty() && config.clientSecret.isEmpty();
+        && !AuthManager::embeddedAuthJson().isEmpty();
     if (!policyReady) {
-        std::fprintf(stderr, "FAIL: Chromium bundle is missing a valid embedded Discord sign-in policy\n");
+        std::fprintf(stderr, "FAIL: Chromium bundle is missing a valid embedded Auth0 sign-in policy\n");
         ok = false;
     }
 #endif

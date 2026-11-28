@@ -1,219 +1,175 @@
-# Dev Sign-in Gate (Discord only)
+# Auth0 Sign-in Gate
 
-Port of the Premium-Optimizer (FalcoForge) login system - same architecture,
-one way in: **Discord**. This tool is private dev software, so the login page
-offers a single option. A configured Discord server role gate (`guildId` +
-`roles` + `requiredTier`) is mandatory; the user-ID allowlist is only used if
-no role gate is configured.
+BSI Customizer uses Auth0 for its native desktop sign-in. Discord OAuth is not
+used for authentication. Discord Rich Presence and the optional Discord-backed
+updater are separate product features and are unchanged.
 
-## Rule
+## Authorization rule
 
-**The login card is UX only.** Authority is `AuthManager` + the guards in
-`Backend`: while the Discord sign-in is not verified, every action in the UI
-refuses to run (`Sign in with Discord to unlock BSI Customizer.`). The
-command-line tools (`--selftest`, `--rpcid`, `--theme-probe`) are unchanged.
+The login card is presentation only. `AuthManager` verifies Auth0's live
+`/userinfo` response and applies the configured allowlist; `Backend` independently
+refuses protected operations until that check succeeds. A saved identity or a
+visible/hidden QML element never grants access.
 
-The gate opens only after Discord has returned the current account and, when
-configured, its current guild-member roles. If `discord.guildId` and
-`discord.roles` are configured, that **live server role gate is authoritative**
-for every account, including IDs also listed in `discord.allowUsers`. The
-allowlist is used only when no role gate is configured. A missing role or
-server membership is rejected; the cached role in the local session is never
-trusted.
+A policy must contain at least one of:
 
-The role check is live: `GET /users/@me/guilds/{guildId}/member` with a fresh
-OAuth access token, which requires `guilds.members.read`. On each app launch,
-the saved OAuth refresh token is refreshed and Discord's current account and
-role are queried before the gate opens. If the network, token refresh, or role
-lookup fails, the gate remains locked.
+- `auth0.allowedSubjects`: exact Auth0 `sub` values, recommended when you need
+  to bind access to one identity even if its email address changes.
+- `auth0.allowedEmails`: email addresses that Auth0 reports as
+  `email_verified: true`. Comparisons are case-insensitive.
 
-The **"Welcome back - Continue as …"** card displays the saved account and
-lets the user retry. The identity file alone cannot open the gate. Windows
-DPAPI protects the refresh token for the current Windows user; old sessions
-without a protected token require a fresh Discord sign-in.
+If both are present, either match grants access. An unverified email does not
+match the email list. The current identity and policy are checked on every
+interactive sign-in and on every startup with a saved session.
 
-## The flow (one to one with Premium-Optimizer)
+A desktop executable can be modified by the person running it. This gate
+protects normal product use; it is not a server-grade entitlement boundary.
+Never put high-value secrets or server-side authorization decisions in this
+client. Auth0 client IDs, domains and local allowlists are configuration, not
+secrets.
 
-1. **Continue with Discord** - the only option on the card.
-2. OAuth2 public-client **PKCE**: `code_verifier` stays on this PC, the
-   authorize URL carries the S256 challenge, `prompt=consent`.
-3. A loopback listener on `127.0.0.1:43713` catches the browser redirect at
-   `/auth/discord/callback` and shows the branded result page. If the port
-   cannot be opened, the card falls back to paste-the-link (`login-manual`).
-4. The one-time code is exchanged for access and refresh tokens. The account
-   comes from `/users/@me`; if a role gate is configured, the current guild
-   member endpoint must grant a configured role, otherwise the allowlist is
-   checked.
-5. A successful sign-in writes a signed, machine-bound identity session and
-   stores the refresh token protected by Windows DPAPI. On every next launch,
-   Discord is contacted again and current access is checked before unlocking.
+## OAuth flow
 
-## Auth config
+1. The app creates a fresh PKCE verifier and random `state`, keeps the verifier
+   in memory, and opens the Auth0 `/authorize` URL with the S256 challenge.
+2. A loopback listener binds to `127.0.0.1:<redirectPort>` and handles
+   `/auth/auth0/callback`. If the port cannot be opened, the login card offers a
+   manual callback field. In either mode the full callback URL, including the
+   matching `state`, is required.
+3. The app exchanges the single-use code at `/oauth/token` using the client ID,
+   exact redirect URI and PKCE verifier. It does not send a client secret.
+4. The app calls Auth0 `/userinfo` with the access token. It uses the returned
+   `sub`, `name`, `nickname`, `email`, `email_verified` and `picture`; no
+   user-entered identity data is trusted.
+5. Only a configured subject or verified email passes the allowlist. On a
+   successful sign-in, the identity is written to a signed, machine-bound
+   local session and the refresh token is protected for the current Windows
+   user with DPAPI.
+6. On the next app launch the saved refresh token is exchanged with Auth0 and
+   `/userinfo` is queried again. The returned `sub` must match the saved
+   subject and the current allowlist must still grant access. Network errors,
+   expired credentials, a changed identity, or a removed allowlist entry keep
+   the app locked.
 
-File: `auth.json` (gitignored), template `auth.example.json` at the repo root.
+The callback handoff expires after three minutes. Its `state` is validated for
+both the loopback and manual paths. Bare authorization codes are not accepted
+for completing a sign-in.
 
-The whole `auth.json` travels as **one JSON blob** under the repository secret
-`ZLP_AUTH_JSON` (alias `BSIC_AUTH_JSON`) and is embedded at build time. The
-release workflow uses `BSI_REQUIRE_EMBEDDED_AUTH=ON`: it fails if the secret is
-missing, and that release treats the embedded Discord policy as authoritative.
-A local `auth.json` or environment variable cannot replace the released guild,
-role list, or allowlist. The CI development build still accepts runtime config
-so self-tests can run without production credentials.
+## Auth0 configuration
 
-For local development builds only, config is selected in this order:
-
-1. per-field `BSIC_DISCORD_*` environment variables
-2. `ZLP_AUTH_JSON` / `BSIC_AUTH_JSON` environment blob
-3. `$BSIC_AUTH_FILE`, then `auth.json` next to the EXE, then the app data dir
-4. a build-time embedded blob, if present
-
-The development-only env overrides are `BSIC_AUTH_FILE`,
-`BSIC_AUTH_JSON`/`ZLP_AUTH_JSON`, `BSIC_DISCORD_CLIENT_ID`,
-`BSIC_DISCORD_CLIENT_SECRET`, `BSIC_DISCORD_ALLOW_USERS`,
-`BSIC_DISCORD_GUILD_ID`, `BSIC_DISCORD_REQUIRED_TIER`,
-`BSIC_DISCORD_REDIRECT_PORT`, `BSIC_DISCORD_SCOPE`, and
-`BSIC_DISCORD_INVITE`. See the template's `_env` block.
-
-Allowlist gate (simplest):
+`auth.json` is gitignored. Start from [`../auth.example.json`](../auth.example.json)
+and fill in the `auth0` object:
 
 ```json
 {
-  "discord": {
-    "clientId": "<Application ID from the Discord developer portal>",
-    "scope": "identify",
+  "auth0": {
+    "domain": "your-tenant.us.auth0.com",
+    "clientId": "YOUR_NATIVE_APPLICATION_CLIENT_ID",
+    "scope": "openid profile email offline_access",
     "redirectPort": 43713,
-    "allowUsers": ["<your Discord user ID>"]
+    "allowedSubjects": [],
+    "allowedEmails": ["you@example.com"]
   }
 }
 ```
 
-Server role gate (the Premium-Optimizer shape - `allowUsers` may be omitted):
+Use the Auth0 **Domain** (or a verified custom domain) without a URL path; the
+application normalizes an optional `https://` prefix. The client ID is the
+public client ID for an Auth0 **Native Application**. Do not add `clientSecret`.
+The only supported endpoints are formed from that domain over HTTPS:
 
-```json
-{
-  "discord": {
-    "clientId": "<Application ID>",
-    "scope": "identify guilds.members.read",
-    "guildId": "<Discord server ID>",
-    "requiredTier": "Dev",
-    "roles": {
-      "<role ID>": { "tier": "Dev", "label": "Dev" }
-    },
-    "inviteUrl": "https://discord.gg/your-invite"
-  }
-}
+- `https://<domain>/authorize`
+- `https://<domain>/oauth/token`
+- `https://<domain>/userinfo`
+
+`allowedSubjects` can use JSON string arrays or a comma/semicolon-separated
+environment variable. Auth0 subjects are exact values such as `auth0|...` or
+`google-oauth2|...`; do not include display names. `allowedEmails` may also be a
+JSON array or a comma/semicolon-separated environment variable. Keep actual
+production identities out of the committed template.
+
+Development builds choose configuration in this order:
+
+1. `ZLP_AUTH_JSON`, then `BSIC_AUTH_JSON` (whole JSON blob).
+2. `BSIC_AUTH_FILE`, then `auth.json` next to the executable, then the app-data
+   directory.
+3. The build-time embedded blob, if present.
+
+For development only, these per-field environment variables can override the
+selected `auth0` object:
+
+- `BSIC_AUTH0_DOMAIN`
+- `BSIC_AUTH0_CLIENT_ID`
+- `BSIC_AUTH0_ALLOWED_SUBJECTS`
+- `BSIC_AUTH0_ALLOWED_EMAILS`
+- `BSIC_AUTH0_REDIRECT_PORT`
+- `BSIC_AUTH0_SCOPE`
+- `BSIC_AUTH0_CONNECTION` (optional Auth0 connection name)
+
+`BSIC_AUTH_FILE` selects a file. `ZLP_AUTH_JSON` is the existing build-secret
+name kept for workflow compatibility; its value is now the whole Auth0
+`auth.json` configuration. For release builds, `BSI_REQUIRE_EMBEDDED_AUTH=ON`
+requires a valid `auth0` object with a domain, client ID and non-empty subject
+or email allowlist, embeds it into the EXE and makes it authoritative. Runtime
+files and environment variables cannot replace that release policy.
+
+The config `scope` accepts spaces, commas or semicolons. The app always requests
+`openid profile email offline_access`, adding any extra scopes from the config.
+If you set `connection`, use the exact Auth0 connection name. Leave it empty to
+show the tenant's enabled login connections.
+
+## Auth0 Dashboard setup
+
+1. Create an **Applications → Applications → Native** application.
+2. Copy its **Domain** and **Client ID** into `auth0.domain` and
+   `auth0.clientId`.
+3. In **Application URIs → Allowed Callback URLs**, register this exact URL
+   (or the same URL with the configured port):
+
+   `http://127.0.0.1:43713/auth/auth0/callback`
+
+   Use `127.0.0.1`, not `localhost`. The scheme, host, port and path must match
+   the URI sent during the authorization-code exchange.
+4. In the application's advanced OAuth settings, allow the Authorization Code
+   and Refresh Token grants. Enable refresh tokens / `offline_access`; enable
+   refresh-token rotation if desired. The app uses PKCE and never stores a
+   client secret.
+5. Add permitted identities to `allowedSubjects` or `allowedEmails`. If using
+   the email list, configure Auth0 email verification and test that `/userinfo`
+   returns `email_verified: true` for the account.
+6. Copy the completed file to `auth.json` for a local development build, or
+   store the whole JSON as the repository Actions secret `ZLP_AUTH_JSON` for an
+   embedded release build. Never commit or paste the filled configuration into
+   a public issue, pull request, or chat.
+
+## Saved-session behavior
+
+The local `session.json` is a tamper-evident, machine-bound identity hint. It
+never opens the gate by itself. On Windows the refresh token is stored
+separately in `auth0-refresh.dpapi` and protected with current-user DPAPI. The
+older Discord credential file is discarded during migration; an old saved
+identity is not accepted as an Auth0 session. Sign-out deletes both the saved
+identity and the protected refresh token.
+
+Auth0 must issue a refresh token for “Continue saved session” to work after a
+restart. If no refresh token is returned or Windows secure storage fails, the
+current verified run can continue, but the user must sign in again next time.
+
+## Build and tests
+
+A local Auth0 setup is not required to compile development builds:
+
+```powershell
+cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
 ```
 
-- `roles` maps a **role ID** (not a user ID) to its tier; the object form
-  `{ "tier": "Dev", "label": "Dev" }` and a plain `"Dev"` string both work.
-  An array of role IDs / `{ "id": ... }` objects is accepted too.
-- `requiredTier` is compared case-insensitively. Leave it empty to accept any
-  listed role. A role listed **without** a tier is an explicit grant and is not
-  filtered by `requiredTier`.
-- `guilds.members.read` is appended to `scope` automatically when a role gate
-  is configured, and `identify` is always present. Comma/semicolon-separated
-  scopes are normalised to the space-separated form Discord requires.
-- Values that a chat app rewrote as markdown (`[guilds.members.read](http://…)`)
-  are cleaned up on load, so such a blob still signs in.
-- When `guildId` + `roles` configure a role gate, the live role check is
-  mandatory; `allowUsers` does not bypass it. The allowlist is used only when
-  no role gate is configured.
+For a distributable single-file Windows executable, use the repository's
+Windows x64/MSVC portable build (`BSI_BUILD_PORTABLE=ON`). Release workflows
+also enable `BSI_REQUIRE_EMBEDDED_AUTH=ON` and therefore need the real Auth0
+configuration in `ZLP_AUTH_JSON`.
 
-For a distributed desktop release, leave `discord.clientSecret` empty and
-configure Discord as a public PKCE client. A secret embedded in an EXE is
-extractable, so the release workflow rejects a non-empty `clientSecret`. For a
-development-only build, a confidential client secret may be supplied locally,
-but it must not be committed or distributed. If Discord requires a confidential
-client, put the token exchange behind a server instead of shipping that secret
-inside the desktop app.
-
-## Discord developer portal
-
-- Create an application; copy its **Application ID** into `discord.clientId`.
-- Add a redirect URI that matches exactly:
-  **`http://127.0.0.1:43713/auth/discord/callback`**
-  (scheme, host, port and path all have to match; `127.0.0.1` is used on
-  purpose - `localhost` may resolve to `::1`).
-- No OAuth2 secret is required when the application is a public client
-  (PKCE). With the server role gate, request `identify guilds.members.read`;
-  with the allowlist gate, `identify` is enough.
-- The role gate reads the **signed-in user's own member object** in the
-  configured guild, so the account must be a member of that server. No bot
-  user or privileged intent is involved.
-
-## CI / the ZLP_AUTH_JSON secret
-
-Both workflows can pass the repository secret `ZLP_AUTH_JSON` (whole
-`auth.json` blob) to the configure step, and CMake embeds it into the EXE as
-`:/bsic_auth/auth.json`. The release workflow requires it and refuses an
-allowlist-only config: the embedded Discord guild and role list are the policy
-for every release. Set the secret under *Settings → Secrets and variables →
-Actions*; use a server-role config such as:
-
-```json
-{
-  "discord": {
-    "clientId": "<Application ID>",
-    "scope": "identify guilds.members.read",
-    "guildId": "<Discord server ID>",
-    "requiredTier": "Dev",
-    "roles": { "<role ID>": { "tier": "Dev", "label": "Dev" } }
-  }
-}
-```
-
-`redirectPort` inside the blob is optional (default `43713`). The CI workflow
-may run without an embedded policy for development/testing, but a release
-build fails if the secret is absent or does not contain a server role gate.
-
-The blob is read at **configure time**, so changing the secret changes
-nothing until the workflow is run again (merge to `main`, push a tag, or use
-*Run workflow*). Development builds clean up a pasted ```` ```json ```` fence,
-UTF-8 BOM, or chat-markdown links; release builds require plain JSON so CMake
-can verify the public-client/no-secret policy before embedding it.
-
-Role-gate secret example (no user IDs needed):
-
-```json
-{
-  "discord": {
-    "clientId": "1561651354953453628",
-    "clientSecret": "",
-    "scope": "identify guilds.members.read",
-    "guildId": "1380048834876674108",
-    "requiredTier": "Dev",
-    "roles": {
-      "1488215210010611932": { "tier": "Dev", "label": "Dev" }
-    },
-    "inviteUrl": "https://discord.gg/5qkKPRZkWa"
-  },
-  "session": { "offlineGraceDays": 1, "rememberMe": true }
-}
-```
-
-(The `session` object is accepted for compatibility with the
-Premium-Optimizer blob; the local identity is saved, but Discord refresh and
-current role membership are required again at each launch.)
-
-## Security boundary
-
-This improves authorization freshness and protects the saved refresh token, but
-a desktop executable running on a user's PC cannot be made impossible to patch
-or bypass by its owner. The C++ checks are a deterrent and protect normal UI/API
-use; a determined binary modifier can still change local code. Do not embed
-high-value secrets or rely on this client alone to protect server-side assets.
-For stronger enforcement, sensitive operations and entitlement decisions must
-be performed by a server that validates Discord roles on every request.
-
-## Testing
-
-```sh
-BSI-Customizer --selftest
-```
-
-The `[auth]` section pins the login system without touching the network:
-session sign/verify + tamper rejection, protected-token storage on Windows,
-purpose-bound tokens, the PKCE S256 math, callback URL parsing, config parsing
-from env (including the role gate and markdown-mangled scope repair), the
-tier matcher, the Backend gate authority, and fail-closed behavior for a saved
-identity that has no live Discord credential.
+The offline `--selftest` covers PKCE/S256, state parsing, Auth0 allowlist rules,
+config precedence, the native backend gate, tamper rejection, sign-out and
+Windows DPAPI storage. These tests do not perform a live Auth0 sign-in; verify
+the dashboard callback and refresh-token settings with a real Auth0 tenant.

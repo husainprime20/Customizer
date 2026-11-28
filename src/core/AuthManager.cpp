@@ -7,7 +7,6 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
-#include <QFileInfo>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -22,18 +21,17 @@
 #include <QTcpSocket>
 #include <QThread>
 #include <QTimer>
+#include <QUrl>
 #include <QUrlQuery>
-#include <QVariantMap>
 
 namespace {
 
-const char kAuthorizeUrl[] = "https://discord.com/oauth2/authorize";
-const char kTokenUrl[] = "https://discord.com/api/oauth2/token";
-const char kApiUrl[] = "https://discord.com/api";
-const char kRedirectPath[] = "/auth/discord/callback";
-const char kGuildMemberScope[] = "guilds.members.read";
+const char kAuthorizePath[] = "/authorize";
+const char kTokenPath[] = "/oauth/token";
+const char kUserInfoPath[] = "/userinfo";
+const char kRedirectPath[] = "/auth/auth0/callback";
 const int kDefaultRedirectPort = 43713;
-const int kDiscordHandoffMs = 180000;   // same 3-minute window as FalcoForge
+const int kHandoffDurationMs = 180000;
 const int kLoopbackRetries = 4;
 const int kLoopbackRetryDelayMs = 150;
 
@@ -43,37 +41,33 @@ QString envOr(const QProcessEnvironment &env, const char *name, const QString &f
     return value.isEmpty() ? fallback : value;
 }
 
-QString lower(const QString &s) { return s.toLower(); }
-
-bool containsText(const QString &haystack, const QString &needle)
-{
-    return haystack.contains(needle, Qt::CaseInsensitive);
-}
-
-QString firstNonEmpty(const QStringList &values)
-{
-    for (const QString &v : values) {
-        if (!v.trimmed().isEmpty())
-            return v.trimmed();
-    }
-    return {};
-}
-
 qint64 nowMs()
 {
     return QDateTime::currentMSecsSinceEpoch();
 }
 
-QString buildForm(const QList<QPair<QString, QString>> &fields)
+QString normalizeAuth0Domain(QString value)
 {
-    QUrlQuery query;
-    for (const auto &f : fields)
-        query.addQueryItem(f.first, f.second);
-    return query.toString(QUrl::FullyEncoded);
+    value = value.trimmed();
+    if (value.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)) {
+        value.remove(0, 8);
+    } else if (value.contains(QStringLiteral("://"))) {
+        return {};
+    }
+    while (value.endsWith(QLatin1Char('/')))
+        value.chop(1);
+    if (value.isEmpty() || value.contains(QLatin1Char('/'))
+        || value.contains(QLatin1Char('?')) || value.contains(QLatin1Char('#'))
+        || value.contains(QLatin1Char('@')) || value.contains(QRegularExpression(QStringLiteral("\\s"))))
+        return {};
+
+    const QUrl url(QStringLiteral("https://") + value);
+    if (!url.isValid() || url.host().isEmpty() || url.port(-1) != -1
+        || !url.path().isEmpty() || !url.query().isEmpty() || !url.fragment().isEmpty())
+        return {};
+    return url.host().toLower();
 }
 
-// GitHub secrets are often pasted with a surrounding ```json fence (or a BOM).
-// Strip that packaging so the blob itself parses as JSON.
 QByteArray cleanJsonBlob(QByteArray bytes)
 {
     bytes = bytes.trimmed();
@@ -91,8 +85,6 @@ QByteArray cleanJsonBlob(QByteArray bytes)
     return bytes;
 }
 
-// Snowflake-ish config values are sometimes written unquoted in JSON. Those
-// arrive as doubles; accept them so a numeric clientId/guildId still works.
 QString jsonText(const QJsonValue &value)
 {
     if (value.isString())
@@ -105,29 +97,36 @@ QString jsonText(const QJsonValue &value)
     return {};
 }
 
-// Chat apps auto-link "guilds.members.read" (and bare invite URLs) into
-// "[label](target)" markdown when an auth.json is copied through them. Strip
-// that shape so the value that reaches Discord is the real scope/URL.
-QString stripMarkdownLink(const QString &input, bool preferLabel)
+QStringList parseStringList(const QString &raw)
 {
-    static const QRegularExpression markdown(
-        QStringLiteral("\\[([^\\]]*)\\]\\(([^)]*)\\)"));
-    if (!markdown.match(input).hasMatch())
-        return input.trimmed();
-    QString cleaned = input;
-    // For scopes keep the label ("guilds.members.read"); for URLs keep the
-    // target ("https://discord.gg/..."). Everything around the link survives,
-    // so "identify [guilds.members.read](...)" keeps the identify scope.
-    cleaned.replace(markdown, preferLabel ? QStringLiteral("\\1") : QStringLiteral("\\2"));
-    return cleaned.trimmed();
+    QStringList result;
+    for (const QString &part : raw.split(QRegularExpression(QStringLiteral("[,;\\s]+")),
+                                         Qt::SkipEmptyParts)) {
+        const QString value = part.trimmed();
+        if (!value.isEmpty() && !result.contains(value))
+            result << value;
+    }
+    return result;
 }
 
-// Discord wants scopes space separated. Accept commas/semicolons/extra spaces,
-// dedupe, always keep identify, and make sure the role gate carries the member
-// scope. A malformed scope here is the usual cause of Discord refusing login.
-QString normalizeScope(const QString &raw, bool needsGuildMemberRead)
+QStringList parseStringList(const QJsonValue &value)
 {
-    QString cleaned = stripMarkdownLink(raw, true);
+    if (value.isString())
+        return parseStringList(value.toString());
+    QStringList result;
+    if (!value.isArray())
+        return result;
+    for (const QJsonValue &entry : value.toArray()) {
+        const QString item = jsonText(entry).trimmed();
+        if (!item.isEmpty() && !result.contains(item))
+            result << item;
+    }
+    return result;
+}
+
+QString normalizeScope(const QString &raw)
+{
+    QString cleaned = raw;
     cleaned.replace(QLatin1Char(','), QLatin1Char(' '));
     cleaned.replace(QLatin1Char(';'), QLatin1Char(' '));
     QStringList scopes;
@@ -137,11 +136,34 @@ QString normalizeScope(const QString &raw, bool needsGuildMemberRead)
         if (!scope.isEmpty() && !scopes.contains(scope))
             scopes << scope;
     }
-    if (!scopes.contains(QStringLiteral("identify")))
-        scopes.prepend(QStringLiteral("identify"));
-    if (needsGuildMemberRead && !scopes.contains(QLatin1String(kGuildMemberScope)))
-        scopes << QLatin1String(kGuildMemberScope);
+    // These are the minimum OIDC claims required to identify the user and
+    // refresh the native public-client session. Extra configured scopes remain.
+    for (const QString &required : {QStringLiteral("openid"), QStringLiteral("profile"),
+                                    QStringLiteral("email"), QStringLiteral("offline_access")}) {
+        if (!scopes.contains(required))
+            scopes.prepend(required);
+    }
     return scopes.join(QLatin1Char(' '));
+}
+
+QString buildForm(const QList<QPair<QString, QString>> &fields)
+{
+    QUrlQuery query;
+    for (const auto &field : fields)
+        query.addQueryItem(field.first, field.second);
+    return query.toString(QUrl::FullyEncoded);
+}
+
+QString auth0BaseUrl(const QString &domain)
+{
+    return QStringLiteral("https://") + domain;
+}
+
+bool isInvalidRefreshCredential(const QJsonObject &tokenBody)
+{
+    const QString error = tokenBody.value(QStringLiteral("error")).toString().toLower();
+    return error == QLatin1String("invalid_grant")
+        || error == QLatin1String("invalid_refresh_token");
 }
 
 } // namespace
@@ -156,14 +178,7 @@ AuthManager::Config AuthManager::loadConfig()
     config.redirectPort = kDefaultRedirectPort;
 
     const QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-
-    // Config sources for the `discord` object, first one that parses wins:
-    //   1. the whole auth.json as a JSON blob - $ZLP_AUTH_JSON (the name the
-    //      CI secret carries; $BSIC_AUTH_JSON accepted as an alias);
-    //   2. an auth.json file: $BSIC_AUTH_FILE, then next to the EXE, then app
-    //      data;
-    //   3. the blob baked into this build from the ZLP_AUTH_JSON secret.
-    auto parseDiscord = [](const QByteArray &bytes, QJsonObject *out) {
+    auto parseAuth0 = [](const QByteArray &bytes, QJsonObject *out) {
         const QByteArray json = cleanJsonBlob(bytes);
         if (json.isEmpty())
             return false;
@@ -171,31 +186,29 @@ AuthManager::Config AuthManager::loadConfig()
         const QJsonDocument doc = QJsonDocument::fromJson(json, &parseError);
         if (parseError.error != QJsonParseError::NoError || !doc.isObject())
             return false;
-        // A file without a "discord" object is not a sign-in config - a
-        // sidecar that only carries the updater must not hide the build-time
-        // blob (or the next candidate) that does configure the gate.
-        if (!doc.object().value(QStringLiteral("discord")).isObject())
+        const QJsonValue auth0Value = doc.object().value(QStringLiteral("auth0"));
+        if (!auth0Value.isObject())
             return false;
-        *out = doc.object().value(QStringLiteral("discord")).toObject();
+        *out = auth0Value.toObject();
         return true;
     };
 
-    QJsonObject discord;
+    QJsonObject auth0;
     bool embeddedPolicyAuthoritative = false;
 #ifdef BSI_ENFORCE_EMBEDDED_AUTH
-    if (!parseDiscord(embeddedAuthJson(), &discord)) {
-        config.setupHint = QStringLiteral("This release has no valid embedded Discord access policy. "
+    if (!parseAuth0(embeddedAuthJson(), &auth0)) {
+        config.setupHint = QStringLiteral("This release has no valid embedded Auth0 access policy. "
                                           "It cannot be unlocked with a local auth.json file.");
         return config;
     }
-    config.sourceFile = QStringLiteral("embedded, locked release policy");
+    config.sourceFile = QStringLiteral("embedded, locked Auth0 policy");
     embeddedPolicyAuthoritative = true;
 #else
     const QByteArray zlpBlob = env.value(QStringLiteral("ZLP_AUTH_JSON")).toUtf8();
     const QByteArray bsicBlob = env.value(QStringLiteral("BSIC_AUTH_JSON")).toUtf8();
-    if (parseDiscord(zlpBlob, &discord)) {
+    if (parseAuth0(zlpBlob, &auth0)) {
         config.sourceFile = QStringLiteral("environment (ZLP_AUTH_JSON)");
-    } else if (parseDiscord(bsicBlob, &discord)) {
+    } else if (parseAuth0(bsicBlob, &auth0)) {
         config.sourceFile = QStringLiteral("environment (BSIC_AUTH_JSON)");
     } else {
         QStringList candidates;
@@ -207,186 +220,96 @@ AuthManager::Config AuthManager::loadConfig()
                        + QStringLiteral("/auth.json");
 
         for (const QString &path : candidates) {
-            QFile f(path);
-            if (!f.open(QIODevice::ReadOnly))
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly))
                 continue;
-            if (parseDiscord(f.readAll(), &discord)) {
+            if (parseAuth0(file.readAll(), &auth0)) {
                 config.sourceFile = path;
-                f.close();
+                file.close();
                 break;
             }
-            f.close();
+            file.close();
         }
-        if (config.sourceFile.isEmpty() && parseDiscord(embeddedAuthJson(), &discord))
+        if (config.sourceFile.isEmpty() && parseAuth0(embeddedAuthJson(), &auth0))
             config.sourceFile = QStringLiteral("embedded auth.json (build-time ZLP_AUTH_JSON)");
     }
 #endif
-    // In official release builds environment variables cannot replace a baked
-    // guild, role, allowlist, client ID, or secret.
+
+    // A release trusts only its embedded policy. Development builds may use
+    // environment overrides to make local Auth0 setup straightforward.
     const QProcessEnvironment settingsEnv = embeddedPolicyAuthoritative
                                                 ? QProcessEnvironment()
                                                 : env;
+    config.domain = normalizeAuth0Domain(
+        envOr(settingsEnv, "BSIC_AUTH0_DOMAIN", jsonText(auth0.value(QStringLiteral("domain")))));
+    config.clientId = envOr(settingsEnv, "BSIC_AUTH0_CLIENT_ID",
+                            jsonText(auth0.value(QStringLiteral("clientId")))).trimmed();
+    config.connection = envOr(settingsEnv, "BSIC_AUTH0_CONNECTION",
+                               jsonText(auth0.value(QStringLiteral("connection")))).trimmed();
+    config.scope = normalizeScope(envOr(settingsEnv, "BSIC_AUTH0_SCOPE",
+                                        jsonText(auth0.value(QStringLiteral("scope")))));
 
-    config.clientId = envOr(settingsEnv, "BSIC_DISCORD_CLIENT_ID",
-                            jsonText(discord.value("clientId")))
-                          .trimmed();
-    config.clientSecret = envOr(settingsEnv, "BSIC_DISCORD_CLIENT_SECRET",
-                                jsonText(discord.value("clientSecret")))
-                              .trimmed();
-    config.guildId = envOr(settingsEnv, "BSIC_DISCORD_GUILD_ID",
-                           jsonText(discord.value("guildId")))
-                         .trimmed();
-    config.requiredTier = envOr(settingsEnv, "BSIC_DISCORD_REQUIRED_TIER",
-                                jsonText(discord.value("requiredTier")))
-                              .trimmed();
+    const QString subjectsEnv = settingsEnv.value(QStringLiteral("BSIC_AUTH0_ALLOWED_SUBJECTS")).trimmed();
+    config.allowedSubjects = subjectsEnv.isEmpty()
+                                 ? parseStringList(auth0.value(QStringLiteral("allowedSubjects")))
+                                 : parseStringList(subjectsEnv);
 
-    // Role gate: discord.roles maps a role snowflake to either a tier string or
-    // {"tier": "Dev", "label": "Dev"} - the shape Premium-Optimizer's auth.json
-    // uses. An array of {"id", "tier"} objects is accepted too.
-    const QJsonValue rolesValue = discord.value(QStringLiteral("roles"));
-    if (rolesValue.isObject()) {
-        const QJsonObject roleMap = rolesValue.toObject();
-        for (auto it = roleMap.constBegin(); it != roleMap.constEnd(); ++it) {
-            const QString roleId = it.key().trimmed();
-            if (roleId.isEmpty())
-                continue;
-            QString tier;
-            if (it.value().isObject()) {
-                const QJsonObject definition = it.value().toObject();
-                tier = firstNonEmpty({
-                    jsonText(definition.value(QStringLiteral("tier"))),
-                    jsonText(definition.value(QStringLiteral("label"))),
-                    jsonText(definition.value(QStringLiteral("name"))),
-                });
-            } else {
-                tier = jsonText(it.value());
-            }
-            config.roles.insert(roleId, tier.trimmed());
-        }
-    } else if (rolesValue.isArray()) {
-        for (const QJsonValue &entry : rolesValue.toArray()) {
-            if (entry.isString()) {
-                const QString roleId = entry.toString().trimmed();
-                if (!roleId.isEmpty())
-                    config.roles.insert(roleId, QString());
-                continue;
-            }
-            if (!entry.isObject())
-                continue;
-            const QJsonObject definition = entry.toObject();
-            const QString roleId = firstNonEmpty({
-                jsonText(definition.value(QStringLiteral("id"))),
-                jsonText(definition.value(QStringLiteral("roleId"))),
-                jsonText(definition.value(QStringLiteral("role"))),
-            });
-            if (roleId.isEmpty())
-                continue;
-            QString tier = firstNonEmpty({
-                jsonText(definition.value(QStringLiteral("tier"))),
-                jsonText(definition.value(QStringLiteral("label"))),
-                jsonText(definition.value(QStringLiteral("name"))),
-            });
-            config.roles.insert(roleId, tier.trimmed());
-        }
-    }
+    const QString emailsEnv = settingsEnv.value(QStringLiteral("BSIC_AUTH0_ALLOWED_EMAILS")).trimmed();
+    config.allowedEmails = emailsEnv.isEmpty()
+                               ? parseStringList(auth0.value(QStringLiteral("allowedEmails")))
+                               : parseStringList(emailsEnv);
+    for (QString &email : config.allowedEmails)
+        email = email.trimmed().toLower();
+    config.allowedEmails.removeDuplicates();
 
-    // Keep the scopes Discord needs. guilds.members.read is added for a role
-    // gate even when the blob forgets it; identify is always present.
-    config.scope = normalizeScope(envOr(settingsEnv, "BSIC_DISCORD_SCOPE",
-                                        jsonText(discord.value("scope"))),
-                                  config.roleGateConfigured());
-    config.inviteUrl = stripMarkdownLink(
-        envOr(settingsEnv, "BSIC_DISCORD_INVITE", jsonText(discord.value("inviteUrl"))), false);
-
-    const QString portEnv = settingsEnv.value(QStringLiteral("BSIC_DISCORD_REDIRECT_PORT")).trimmed();
+    const QString portEnv = settingsEnv.value(QStringLiteral("BSIC_AUTH0_REDIRECT_PORT")).trimmed();
     bool portOk = false;
     const int portFromEnv = portEnv.toInt(&portOk);
-    const int portFromFile = discord.value("redirectPort").toInt(kDefaultRedirectPort);
+    const int portFromFile = auth0.value(QStringLiteral("redirectPort")).toInt(kDefaultRedirectPort);
     config.redirectPort = (portOk && portFromEnv > 0 && portFromEnv < 65536)
                               ? portFromEnv
-                              : (portFromFile > 0 && portFromFile < 65536 ? portFromFile
-                                                                         : kDefaultRedirectPort);
-    config.redirectUri = QStringLiteral("http://127.0.0.1:%1%2")
-                             .arg(config.redirectPort)
-                             .arg(QString::fromLatin1(kRedirectPath));
+                              : (portFromFile > 0 && portFromFile < 65536
+                                     ? portFromFile : kDefaultRedirectPort);
+    config.redirectUri = QStringLiteral("http://127.0.0.1:%1/auth/auth0/callback")
+                             .arg(config.redirectPort);
 
-    // Allowlist: BSIC_DISCORD_ALLOW_USERS ("id1,id2") or discord.allowUsers.
-    QStringList allow;
-    const QString allowEnv = settingsEnv.value(QStringLiteral("BSIC_DISCORD_ALLOW_USERS")).trimmed();
-    if (!allowEnv.isEmpty()) {
-        for (const QString &piece : allowEnv.split(QRegularExpression(QStringLiteral("[,;\\s]+")),
-                                                  Qt::SkipEmptyParts))
-            allow << piece.trimmed();
+    if (config.domain.isEmpty()) {
+        config.setupHint = QStringLiteral("Auth0 sign-in needs a tenant/custom domain (for example "
+                                          "your-tenant.us.auth0.com). Set auth0.domain in auth.json "
+                                          "or BSIC_AUTH0_DOMAIN.");
+    } else if (config.clientId.isEmpty()) {
+        config.setupHint = QStringLiteral("Auth0 sign-in needs the Native Application client ID. "
+                                          "Set auth0.clientId in auth.json or BSIC_AUTH0_CLIENT_ID.");
+    } else if (config.allowedSubjects.isEmpty() && config.allowedEmails.isEmpty()) {
+        config.setupHint = QStringLiteral("No Auth0 access allowlist is configured. Add at least one "
+                                          "Auth0 subject to auth0.allowedSubjects or a verified email "
+                                          "to auth0.allowedEmails.");
     } else {
-        const QJsonValue list = discord.value("allowUsers");
-        if (list.isArray()) {
-            for (const QJsonValue &v : list.toArray()) {
-                const QString id = v.toString().trimmed();
-                if (!id.isEmpty())
-                    allow << id;
-            }
-        } else if (list.isString()) {
-            for (const QString &piece : list.toString().split(QRegularExpression(QStringLiteral("[,;\\s]+")),
-                                                             Qt::SkipEmptyParts))
-                allow << piece.trimmed();
-        }
-    }
-    config.allowUsers = allow;
-
-#ifdef BSI_ENFORCE_EMBEDDED_AUTH
-    if (!config.roleGateConfigured()) {
-        config.setupHint = QStringLiteral("This release requires an embedded Discord server-role "
-                                          "policy (guildId and roles); an allowlist-only policy is "
-                                          "not sufficient.");
-        return config;
-    }
-#endif
-
-    config.configured = !config.clientId.isEmpty();
-    if (!config.configured) {
-#ifdef BSI_ENFORCE_EMBEDDED_AUTH
-        config.setupHint = QStringLiteral("The embedded release policy is missing discord.clientId. "
-                                          "Rebuild with the correct ZLP_AUTH_JSON secret.");
-#else
-        config.setupHint = QStringLiteral(
-            "Discord sign-in is not configured yet. Set BSIC_DISCORD_CLIENT_ID, or copy "
-            "auth.example.json to auth.json next to the EXE and fill in discord.clientId - "
-            "or bake the whole auth.json into the build with the ZLP_AUTH_JSON secret. "
-            "See docs/AUTH.md.");
-#endif
-    } else if (config.allowUsers.isEmpty() && !config.roleGateConfigured()) {
-        if (!config.roles.isEmpty() && config.guildId.isEmpty()) {
-            config.setupHint = QStringLiteral(
-                "Discord roles are configured but discord.guildId is missing, so the role gate "
-                "cannot be checked. Add the server ID (Developer Mode -> Copy Server ID) - see "
-                "docs/AUTH.md.");
-        } else {
-            config.setupHint = QStringLiteral(
-                "No dev access gate is configured: add your Discord user ID to "
-                "discord.allowUsers, or set discord.guildId + discord.roles + "
-                "discord.requiredTier for a server-role gate - see docs/AUTH.md.");
-        }
-    } else {
-        QString gate = QStringLiteral("allowlist");
-        if (config.roleGateConfigured()) {
-            gate = config.requiredTier.isEmpty()
-                       ? QStringLiteral("server roles")
-                       : QStringLiteral("server role tier %1").arg(config.requiredTier);
-        }
-        config.setupHint = QStringLiteral("Sign-in config: %1 (%2)")
+        config.configured = true;
+        config.setupHint = QStringLiteral("Auth0 sign-in configured (%1; %2 allowlist entr%3)")
                                .arg(config.sourceFile.isEmpty() ? QStringLiteral("environment")
-                                                                : config.sourceFile,
-                                    gate);
+                                                                : config.sourceFile)
+                               .arg(config.allowedSubjects.size() + config.allowedEmails.size())
+                               .arg(config.allowedSubjects.size() + config.allowedEmails.size() == 1
+                                        ? QStringLiteral("y") : QStringLiteral("ies"));
     }
+
+#ifdef BSI_ENFORCE_EMBEDDED_AUTH
+    if (!config.configured) {
+        config.setupHint = QStringLiteral("The embedded release Auth0 policy is incomplete: provide "
+                                          "auth0.domain, auth0.clientId, and at least one "
+                                          "auth0.allowedSubjects or auth0.allowedEmails entry.");
+    }
+#endif
     return config;
 }
 
 QByteArray AuthManager::embeddedAuthJson()
 {
-    QFile f(QStringLiteral(":/bsic_auth/auth.json"));
-    if (!f.open(QIODevice::ReadOnly))
+    QFile file(QStringLiteral(":/bsic_auth/auth.json"));
+    if (!file.open(QIODevice::ReadOnly))
         return {};
-    return f.readAll();
+    return file.readAll();
 }
 
 // ---------------------------------------------------------------------------
@@ -403,22 +326,24 @@ AuthManager::AuthManager(const QString &sessionDataDir, QObject *parent)
     , m_config(loadConfig())
     , m_store(sessionDataDir)
 {
+    // Do not try old provider credentials against the Auth0 tenant. Auth0
+    // sessions also bind to the configured issuer so a tenant change requires
+    // a fresh interactive sign-in.
+    if (m_store.hasSaved() && !sessionMatchesConfiguredIssuer(m_store.identity()))
+        m_store.clear();
+
     if (m_store.hasSaved())
         emit sessionChanged();
 
     if (!m_config.configured) {
         setNote(m_config.setupHint, QStringLiteral("bad"));
     } else if (m_store.hasSaved()) {
-        // The local identity is only a hint for the Welcome back card. It never
-        // opens the gate: refresh Discord and fetch current roles every launch.
         setBusy(true);
         setProgress(0, true);
-        setNote(QStringLiteral("Checking your current Discord account and server access…"),
-                QString());
+        setNote(QStringLiteral("Checking your current Auth0 account and access…"), QString());
         QTimer::singleShot(0, this, [this] { recheckSavedSession(false); });
     } else {
-        setNote(QStringLiteral("Sign in with Discord to verify your current access."),
-                QString());
+        setNote(QStringLiteral("Sign in with Auth0 to verify your access."), QString());
     }
 }
 
@@ -441,7 +366,16 @@ QString AuthManager::savedMeta() const
         return QStringLiteral("Access verified on this PC.");
     const QDateTime when = QDateTime::fromString(at, Qt::ISODate);
     return QStringLiteral("Last verified %1").arg(
-        when.isValid() ? when.toLocalTime().toString(QStringLiteral("yyyy-MM-dd")) : QStringLiteral("on this PC"));
+        when.isValid() ? when.toLocalTime().toString(QStringLiteral("yyyy-MM-dd"))
+                       : QStringLiteral("on this PC"));
+}
+
+bool AuthManager::sessionMatchesConfiguredIssuer(const QVariantMap &identity) const
+{
+    return identity.value(QStringLiteral("Provider")).toString() == QLatin1String("auth0")
+        && identity.value(QStringLiteral("Auth0Domain")).toString().compare(
+               m_config.domain, Qt::CaseInsensitive) == 0
+        && !m_config.domain.isEmpty();
 }
 
 void AuthManager::setNote(const QString &text, const QString &kind)
@@ -455,7 +389,6 @@ void AuthManager::setNote(const QString &text, const QString &kind)
 
 void AuthManager::setProgress(qreal value, bool indeterminate)
 {
-    // The +1 offset keeps qFuzzyCompare honest at exactly 0.
     if (qFuzzyCompare(m_progress + 1, value + 1) && m_progressIndeterminate == indeterminate)
         return;
     m_progress = value;
@@ -479,40 +412,29 @@ void AuthManager::setAuthorized(bool on)
     emit authorizedChanged();
 }
 
-bool AuthManager::allowlisted(const QString &id) const
+bool AuthManager::allowedByPolicy(const Config &config, const QString &subject,
+                                  const QString &email, bool emailVerified,
+                                  QString *accessVia)
 {
-    if (id.isEmpty())
-        return false;
-    return m_config.allowUsers.contains(id);
-}
-
-bool AuthManager::tierForRoles(const Config &config, const QStringList &memberRoles,
-                               QString *tier, QString *roleId)
-{
-    const QString required = config.requiredTier.trimmed();
-    for (auto it = config.roles.constBegin(); it != config.roles.constEnd(); ++it) {
-        if (!memberRoles.contains(it.key()))
-            continue;
-        const QString label = it.value().trimmed();
-        // A plain role ID (no tier info) is an explicit grant; otherwise the
-        // role's tier must match discord.requiredTier (case-insensitive).
-        if (!required.isEmpty() && !label.isEmpty()
-            && label.compare(required, Qt::CaseInsensitive) != 0)
-            continue;
-        if (tier) {
-            *tier = label.isEmpty()
-                        ? (required.isEmpty() ? QStringLiteral("member") : required)
-                        : label;
-        }
-        if (roleId)
-            *roleId = it.key();
+    const QString cleanSubject = subject.trimmed();
+    if (!cleanSubject.isEmpty() && config.allowedSubjects.contains(cleanSubject)) {
+        if (accessVia)
+            *accessVia = QStringLiteral("subject");
         return true;
     }
+    const QString cleanEmail = email.trimmed().toLower();
+    if (emailVerified && !cleanEmail.isEmpty() && config.allowedEmails.contains(cleanEmail)) {
+        if (accessVia)
+            *accessVia = QStringLiteral("verified email");
+        return true;
+    }
+    if (accessVia)
+        accessVia->clear();
     return false;
 }
 
 // ---------------------------------------------------------------------------
-// PKCE + authorize URL (same construction as FalcoForge's AuthClient)
+// OAuth PKCE + Auth0 authorize URL
 // ---------------------------------------------------------------------------
 
 QString AuthManager::pkceVerifier()
@@ -533,6 +455,8 @@ QString AuthManager::pkceChallenge(const QString &verifier)
 
 QString AuthManager::randomHex(int bytes)
 {
+    if (bytes <= 0)
+        return {};
     QByteArray raw(bytes, Qt::Uninitialized);
     for (int i = 0; i < raw.size(); ++i)
         raw[i] = char(QRandomGenerator::global()->generate() & 0xff);
@@ -541,17 +465,21 @@ QString AuthManager::randomHex(int bytes)
 
 QString AuthManager::authorizeUrl(const QString &state, const QString &challenge) const
 {
+    if (m_config.domain.isEmpty())
+        return {};
+    QUrl url(auth0BaseUrl(m_config.domain) + QLatin1String(kAuthorizePath));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("response_type"), QStringLiteral("code"));
     query.addQueryItem(QStringLiteral("client_id"), m_config.clientId);
     query.addQueryItem(QStringLiteral("redirect_uri"), m_config.redirectUri);
     query.addQueryItem(QStringLiteral("scope"), m_config.scope);
     query.addQueryItem(QStringLiteral("state"), state);
-    query.addQueryItem(QStringLiteral("prompt"), QStringLiteral("consent"));
     query.addQueryItem(QStringLiteral("code_challenge"), challenge);
     query.addQueryItem(QStringLiteral("code_challenge_method"), QStringLiteral("S256"));
-    return QString::fromLatin1(kAuthorizeUrl) + QLatin1Char('?')
-           + query.toString(QUrl::FullyEncoded);
+    if (!m_config.connection.isEmpty())
+        query.addQueryItem(QStringLiteral("connection"), m_config.connection);
+    url.setQuery(query);
+    return url.toString(QUrl::FullyEncoded);
 }
 
 void AuthManager::readCode(const QString &input, QString &code, QString &state)
@@ -561,27 +489,30 @@ void AuthManager::readCode(const QString &input, QString &code, QString &state)
     const QString clean = input.trimmed();
     if (clean.isEmpty())
         return;
-    if (!clean.contains(QLatin1String("://")) && !clean.contains(QLatin1Char('?'))
-        && !clean.contains(QLatin1String("code="))) {
+
+    QString queryText;
+    if (clean.contains(QLatin1String("://"))) {
+        const QUrl url(clean);
+        queryText = url.query(QUrl::FullyEncoded);
+    } else {
+        queryText = clean;
+        if (queryText.startsWith(QLatin1Char('?')) || queryText.startsWith(QLatin1Char('#')))
+            queryText.remove(0, 1);
+    }
+
+    if (!queryText.contains(QLatin1Char('='))) {
+        // Retained as a parsing convenience only. completeAuth0 always
+        // requires the matching state parameter, so a bare code cannot finish.
         code = clean;
         return;
     }
-    QString query = clean;
-    const int mark = clean.indexOf(QLatin1Char('?'));
-    if (mark >= 0)
-        query = clean.mid(mark + 1);
-    if (query.startsWith(QLatin1Char('#')))
-        query.remove(0, 1);
-    for (const QString &pair : query.split(QLatin1Char('&'))) {
-        const int equals = pair.indexOf(QLatin1Char('='));
-        if (equals < 0)
-            continue;
-        const QString key = QUrl::fromPercentEncoding(pair.left(equals).toUtf8());
-        const QString value = QUrl::fromPercentEncoding(pair.mid(equals + 1).toUtf8());
-        if (key == QLatin1String("code"))
-            code = value;
-        else if (key == QLatin1String("state"))
-            state = value;
+
+    const QUrlQuery query(queryText);
+    for (const auto &item : query.queryItems(QUrl::FullyDecoded)) {
+        if (item.first == QLatin1String("code"))
+            code = item.second;
+        else if (item.first == QLatin1String("state"))
+            state = item.second;
     }
 }
 
@@ -594,8 +525,10 @@ AuthManager::HttpAnswer AuthManager::httpGet(const QString &url, const QString &
     HttpAnswer out;
     QNetworkRequest request { QUrl(url) };
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("BSI-Customizer/2.0 (dev gate)"));
+                      QStringLiteral("BSI-Customizer/4.0 (Auth0 sign-in)"));
     request.setRawHeader("Accept", "application/json");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
     if (!bearer.isEmpty())
         request.setRawHeader("Authorization", ("Bearer " + bearer).toUtf8());
 
@@ -605,9 +538,11 @@ AuthManager::HttpAnswer AuthManager::httpGet(const QString &url, const QString &
     timeout.setSingleShot(true);
     connect(&timeout, &QTimer::timeout, &loop, [&]() { reply->abort(); });
     connect(reply, &QNetworkReply::finished, &loop, [&]() { loop.quit(); });
-    timeout.start(20000);
-    loop.exec();
-    timeout.stop();
+    if (!reply->isFinished()) {
+        timeout.start(20000);
+        loop.exec();
+        timeout.stop();
+    }
 
     out.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     out.body = reply->readAll();
@@ -622,10 +557,12 @@ AuthManager::HttpAnswer AuthManager::httpPostForm(const QString &url, const QByt
     HttpAnswer out;
     QNetworkRequest request { QUrl(url) };
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("BSI-Customizer/2.0 (dev gate)"));
+                      QStringLiteral("BSI-Customizer/4.0 (Auth0 sign-in)"));
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/x-www-form-urlencoded"));
     request.setRawHeader("Accept", "application/json");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
 
     QNetworkReply *reply = m_nam.post(request, form);
     QEventLoop loop;
@@ -633,9 +570,11 @@ AuthManager::HttpAnswer AuthManager::httpPostForm(const QString &url, const QByt
     timeout.setSingleShot(true);
     connect(&timeout, &QTimer::timeout, &loop, [&]() { reply->abort(); });
     connect(reply, &QNetworkReply::finished, &loop, [&]() { loop.quit(); });
-    timeout.start(20000);
-    loop.exec();
-    timeout.stop();
+    if (!reply->isFinished()) {
+        timeout.start(20000);
+        loop.exec();
+        timeout.stop();
+    }
 
     out.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     out.body = reply->readAll();
@@ -645,89 +584,52 @@ AuthManager::HttpAnswer AuthManager::httpPostForm(const QString &url, const QByt
     return out;
 }
 
-// ---------------------------------------------------------------------------
-// Token-error mapping (port of FalcoForge's mapDiscordTokenError)
-// ---------------------------------------------------------------------------
-
-QString AuthManager::mapDiscordTokenError(int status, const QByteArray &body,
-                                          const QString &redirectUri, const QString &scope)
+QString AuthManager::mapAuth0TokenError(int status, const QByteArray &body,
+                                        const QString &redirectUri, const QString &scope)
 {
     QJsonParseError parseError;
     const QJsonDocument doc = QJsonDocument::fromJson(body, &parseError);
     const QJsonObject tokenBody = doc.object();
-    QString detail = tokenBody.value(QStringLiteral("error_description")).toString();
-    if (detail.isEmpty())
-        detail = tokenBody.value(QStringLiteral("error")).toString();
-    const QString desc = lower(detail + QLatin1Char(' ') + QString::fromUtf8(body));
+    const QString detail = tokenBody.value(QStringLiteral("error_description")).toString();
+    const QString error = tokenBody.value(QStringLiteral("error")).toString();
+    const QString desc = (detail + QLatin1Char(' ') + error + QLatin1Char(' ')
+                          + QString::fromUtf8(body)).toLower();
 
     if (status == 0)
-        return QStringLiteral("The sign-in service could not be reached. Discord login needs an "
-                              "internet connection.");
-    if (containsText(desc, QStringLiteral("invalid form body"))
-        || containsText(desc, QStringLiteral("50035")))
-        return QStringLiteral("Discord rejected the token request as a malformed form body "
-                              "(50035). Press the Discord button once more for a fresh attempt; "
-                              "if it keeps happening, compare the redirect below with the one in "
-                              "your Discord Developer Portal and check the client id.\n\nRedirect: ")
-               + redirectUri;
-    if (containsText(desc, QStringLiteral("redirect_uri"))
-        || containsText(desc, QStringLiteral("redirect uri"))
-        || containsText(desc, QStringLiteral("redirect-uri")))
-        return QStringLiteral("The redirect URI does not match the one registered in the Discord "
-                              "Developer Portal. Add exactly this redirect: ")
-               + redirectUri
-               + QStringLiteral("  (127.0.0.1 on purpose - not localhost), then press the Discord "
-                                "button once more.");
-    if (containsText(desc, QStringLiteral("invalid_client")))
-        return QStringLiteral(
-            "Discord rejected the application credentials (invalid_client). Check that "
-            "discord.clientId is the numeric Application ID from the Developer Portal. This "
-            "desktop release uses PKCE and does not embed a client secret: in Developer Portal "
-            "-> OAuth2, enable and save Public Client, then retry Discord sign-in. If Discord "
-            "requires a confidential client, it needs a server-side token exchange; do not put "
-            "the client secret into a distributed EXE.");
-    if (containsText(desc, QStringLiteral("code_verifier"))
-        || containsText(desc, QStringLiteral("code verifier"))
-        || containsText(desc, QStringLiteral("pkce"))
-        || containsText(desc, QStringLiteral("challenge")))
-        return QStringLiteral("The one-time sign-in code and its PKCE proof no longer match. "
-                              "Press the Discord button once more to start a fresh attempt.");
-    if (containsText(desc, QStringLiteral("invalid_grant"))
-        || containsText(desc, QStringLiteral("expired")))
-        return QStringLiteral("That one-time sign-in code has already been used or has expired. "
-                              "Press the Discord button once more and finish in the browser "
-                              "right away.");
-    if (containsText(desc, QStringLiteral("scope")))
-        return QStringLiteral(
-                   "Discord refused the requested scopes (%1). Scopes must be space separated "
-                   "and the application has to be allowed to request them - see docs/AUTH.md.")
+        return QStringLiteral("Auth0 could not be reached. Check the network connection and try again.");
+    if (desc.contains(QLatin1String("redirect_uri")) || desc.contains(QLatin1String("callback")))
+        return QStringLiteral("Auth0 rejected the callback URL. Add this exact URL to the Native "
+                              "Application's Allowed Callback URLs: %1")
+            .arg(redirectUri);
+    if (desc.contains(QLatin1String("invalid_client"))
+        || desc.contains(QLatin1String("unauthorized_client")))
+        return QStringLiteral("Auth0 rejected the client. Check auth0.domain and auth0.clientId, "
+                              "and confirm the application is configured as a Native application "
+                              "using PKCE. Do not add a client secret to this desktop app.");
+    if (desc.contains(QLatin1String("code_verifier"))
+        || desc.contains(QLatin1String("code verifier"))
+        || desc.contains(QLatin1String("pkce"))
+        || desc.contains(QLatin1String("challenge")))
+        return QStringLiteral("The one-time authorization code and PKCE proof did not match. "
+                              "Start a fresh Auth0 sign-in.");
+    if (desc.contains(QLatin1String("invalid_grant"))
+        || desc.contains(QLatin1String("invalid_refresh_token"))
+        || desc.contains(QLatin1String("expired")))
+        return QStringLiteral("The one-time code or saved refresh token has expired or was already "
+                              "used. Start a fresh Auth0 sign-in.");
+    if (desc.contains(QLatin1String("offline_access")) || desc.contains(QLatin1String("scope")))
+        return QStringLiteral("Auth0 did not allow the requested scopes (%1). Enable the "
+                              "offline_access/Refresh Token grant for the Native Application, then "
+                              "try again.")
             .arg(scope);
     if (!detail.isEmpty())
-        return QStringLiteral("Discord refused the sign-in: ") + detail;
-    return QStringLiteral("Discord refused the sign-in (HTTP %1). Press the Discord button once "
-                          "more to start a fresh attempt.")
+        return QStringLiteral("Auth0 refused the sign-in: ") + detail;
+    return QStringLiteral("Auth0 refused the token request (HTTP %1). Start a fresh sign-in.")
         .arg(status);
 }
 
-QString AuthManager::avatarUrlFor(const QVariantMap &user)
-{
-    const QString id = user.value(QStringLiteral("Id")).toString();
-    const QString hash = user.value(QStringLiteral("Avatar")).toString();
-    if (!hash.isEmpty()) {
-        const QString suffix = hash.startsWith(QLatin1String("a_")) ? QStringLiteral("gif")
-                                                                    : QStringLiteral("png");
-        return QStringLiteral("https://cdn.discordapp.com/avatars/%1/%2.%3?size=128")
-            .arg(id, hash, suffix);
-    }
-    // No avatar: (id >> 22) % 6 picks the same default picture Discord shows.
-    bool ok = false;
-    const qulonglong snowflake = id.toULongLong(&ok);
-    const int index = ok ? int((snowflake >> 22) % 6) : 0;
-    return QStringLiteral("https://cdn.discordapp.com/embed/avatars/%1.png").arg(index);
-}
-
 // ---------------------------------------------------------------------------
-// Branded callback page (port of FalcoForge's callbackPage)
+// Branded loopback result page
 // ---------------------------------------------------------------------------
 
 QString AuthManager::callbackPage(bool success, const QString &title, const QString &detail) const
@@ -738,7 +640,7 @@ QString AuthManager::callbackPage(bool success, const QString &title, const QStr
     page += QStringLiteral(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-        "<title>BSI Customizer - Discord sign-in</title><style>"
+        "<title>BSI Customizer - Auth0 sign-in</title><style>"
         "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#02050a;"
         "font:15px/1.6 'Segoe UI',system-ui,sans-serif;color:#e8f0ff}"
         ".card{max-width:520px;margin:24px;padding:32px 30px;border-radius:20px;text-align:center;"
@@ -774,24 +676,20 @@ QString AuthManager::callbackPage(bool success, const QString &title, const QStr
 bool AuthManager::startLoopback(QString *error)
 {
     stopLoopback();
-
     for (int attempt = 0; attempt < kLoopbackRetries; ++attempt) {
         auto *server = new QTcpServer(this);
         if (server->listen(QHostAddress::LocalHost, quint16(m_config.redirectPort))) {
             m_loopback = server;
             connect(server, &QTcpServer::newConnection, this, [this, server]() {
                 while (server->hasPendingConnections()) {
-                    QTcpSocket *sock = server->nextPendingConnection();
-                    // Sockets are children of the AuthManager, not the server,
-                    // so closing the listener (which finishes the hand-off from
-                    // inside its own callback) never kills the response.
-                    sock->setParent(this);
-                    connect(sock, &QTcpSocket::disconnected, sock, &QObject::deleteLater);
-                    connect(sock, &QTcpSocket::readyRead, this, [this, sock]() {
-                        if (sock->property("bsiResponded").toBool())
+                    QTcpSocket *socket = server->nextPendingConnection();
+                    socket->setParent(this);
+                    connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                    connect(socket, &QTcpSocket::readyRead, this, [this, socket]() {
+                        if (socket->property("bsiResponded").toBool())
                             return;
-                        sock->setProperty("bsiResponded", true);
-                        const QByteArray request = sock->readAll();
+                        socket->setProperty("bsiResponded", true);
+                        const QByteArray request = socket->readAll();
                         const int lineEnd = request.indexOf("\r\n");
                         const QByteArray line = request.left(lineEnd > 0 ? lineEnd : request.size());
                         const QList<QByteArray> parts = line.split(' ');
@@ -802,25 +700,22 @@ bool AuthManager::startLoopback(QString *error)
                             path = url.path();
                             query = url.query(QUrl::FullyEncoded);
                         }
-                        const QString page = handleCallback(path, query);
-                        const QByteArray body = page.toUtf8();
+                        const QByteArray body = handleCallback(path, query).toUtf8();
                         QByteArray response;
                         response += "HTTP/1.1 200 OK\r\n";
                         response += "Content-Type: text/html; charset=utf-8\r\n";
                         response += "Cache-Control: no-store\r\n";
+                        response += "Pragma: no-cache\r\n";
                         response += "Connection: close\r\n";
                         response += "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n";
                         response += body;
-                        sock->write(response);
-                        sock->disconnectFromHost();
+                        socket->write(response);
+                        socket->disconnectFromHost();
                     });
                 }
             });
             return true;
         }
-        // The usual reason the registered port is busy is this app's own
-        // previous run still holding it, so a short retry almost always wins it
-        // back and the redirect URI stays the one registered in the portal.
         const QString why = server->errorString();
         server->deleteLater();
         if (error)
@@ -842,41 +737,53 @@ void AuthManager::stopLoopback()
 
 QString AuthManager::handleCallback(const QString &path, const QString &query)
 {
-    QUrlQuery params(query);
-
-    if (path == QLatin1String("/auth/discord/ping"))
+    const QUrlQuery params(query);
+    if (path == QLatin1String("/auth/auth0/ping"))
         return QStringLiteral("<!doctype html><title>bsi</title>bsi-customizer");
-
-    if (path != QLatin1String(kRedirectPath)) {
+    if (path != QLatin1String(kRedirectPath))
         return callbackPage(false, QStringLiteral("Not the sign-in page"),
-                            QStringLiteral("This helper only handles the Discord sign-in "
-                                           "redirect."));
+                            QStringLiteral("This local helper only handles the Auth0 callback."));
+
+    if (!m_handoff.active)
+        return callbackPage(false, QStringLiteral("Sign-in expired"),
+                            QStringLiteral("Return to BSI Customizer and start a fresh Auth0 sign-in."));
+    if (nowMs() >= m_handoff.deadlineMs) {
+        Auth0Profile profile;
+        profile.message = QStringLiteral("The Auth0 sign-in timed out. Start a fresh sign-in.");
+        const QString page = callbackPage(false, QStringLiteral("Sign-in expired"), profile.message);
+        finishHandoff(profile);
+        return page;
     }
+
+    const QString returnedState = params.queryItemValue(QStringLiteral("state"));
+    if (returnedState.isEmpty() || returnedState != m_handoff.state)
+        return callbackPage(false, QStringLiteral("Sign-in could not be matched"),
+                            QStringLiteral("The callback state did not match this sign-in. "
+                                           "Return to the app and start again."));
 
     if (params.hasQueryItem(QStringLiteral("error"))) {
         const QString raw = params.queryItemValue(QStringLiteral("error"));
-        const QString description = params.hasQueryItem(QStringLiteral("error_description"))
-                                        ? params.queryItemValue(QStringLiteral("error_description"))
-                                        : (raw == QLatin1String("access_denied")
-                                               ? QStringLiteral("You cancelled the Discord sign-in.")
-                                               : raw);
-        DiscordProfile profile;
-        profile.ok = false;
-        profile.message = description.isEmpty() ? QStringLiteral("Discord refused the sign-in.")
-                                                : description;
-        const QString page = callbackPage(false, QStringLiteral("Discord sign-in stopped"),
-                                          profile.message);
+        const QString detail = raw == QLatin1String("access_denied")
+                                   ? QStringLiteral("You cancelled the Auth0 sign-in.")
+                                   : (params.queryItemValue(QStringLiteral("error_description")).isEmpty()
+                                          ? QStringLiteral("Auth0 returned an authorization error.")
+                                          : params.queryItemValue(QStringLiteral("error_description")));
+        Auth0Profile profile;
+        profile.message = detail;
+        const QString page = callbackPage(false, QStringLiteral("Auth0 sign-in stopped"), detail);
         finishHandoff(profile);
         return page;
     }
 
     const QString fullUrl = m_config.redirectUri + QLatin1Char('?') + query;
-    const DiscordProfile profile = completeDiscord(fullUrl);
+    const Auth0Profile profile = completeAuth0(fullUrl);
     QString page;
     if (profile.ok) {
         const QString name = profile.identity.value(QStringLiteral("DisplayName")).toString();
-        page = callbackPage(true, QStringLiteral("Signed in") + (name.isEmpty() ? QString() : QStringLiteral(" as ") + name),
-                            QStringLiteral("BSI Customizer has your access and is opening now."));
+        page = callbackPage(true,
+                            QStringLiteral("Signed in") + (name.isEmpty()
+                                ? QString() : QStringLiteral(" as ") + name),
+                            QStringLiteral("BSI Customizer verified your access and is ready."));
     } else {
         page = callbackPage(false, QStringLiteral("That sign-in did not finish"), profile.message);
     }
@@ -885,33 +792,22 @@ QString AuthManager::handleCallback(const QString &path, const QString &query)
 }
 
 // ---------------------------------------------------------------------------
-// The flow
+// Auth0 flow
 // ---------------------------------------------------------------------------
 
-QVariantMap AuthManager::startDiscord()
+QVariantMap AuthManager::startAuth0()
 {
     QVariantMap begin;
     if (m_busy) {
         begin.insert(QStringLiteral("ok"), false);
         begin.insert(QStringLiteral("message"),
-                     QStringLiteral("A sign-in is already running - finish it in the browser."));
+                     QStringLiteral("A sign-in is already running. Finish it in the browser first."));
         return begin;
     }
-
     if (!m_config.configured) {
+        const QString message = m_config.setupHint;
         begin.insert(QStringLiteral("ok"), false);
         begin.insert(QStringLiteral("Listener"), QStringLiteral("none"));
-        QString message;
-        if (m_config.sourceFile.isEmpty())
-            message = QStringLiteral(
-                "Discord sign-in is not configured yet. Set BSIC_DISCORD_CLIENT_ID, or copy "
-                "auth.example.json to auth.json next to the EXE and fill in discord.clientId, "
-                "or bake the whole auth.json into the build with the ZLP_AUTH_JSON secret. "
-                "See docs/AUTH.md.");
-        else
-            message = QStringLiteral("Discord sign-in is not configured yet (source: %1). Add "
-                                     "your Discord client ID to it, or set BSIC_DISCORD_CLIENT_ID.")
-                          .arg(m_config.sourceFile);
         begin.insert(QStringLiteral("message"), message);
         setNote(message, QStringLiteral("bad"));
         setProgress(0, false);
@@ -921,21 +817,17 @@ QVariantMap AuthManager::startDiscord()
 
     setBusy(true);
     setProgress(0, true);
-
     const QString verifier = pkceVerifier();
-    const QString state = randomHex(16);
-
+    const QString state = randomHex(32);
     QString error;
     const bool listening = startLoopback(&error);
 
     m_handoff.active = true;
     m_handoff.state = state;
     m_handoff.verifier = verifier;
-    m_handoff.redirect = m_config.redirectUri;
-    m_handoff.deadlineMs = nowMs() + kDiscordHandoffMs;
+    m_handoff.deadlineMs = nowMs() + kHandoffDurationMs;
 
     const QString url = authorizeUrl(state, pkceChallenge(verifier));
-
     begin.insert(QStringLiteral("ok"), true);
     begin.insert(QStringLiteral("Url"), url);
     begin.insert(QStringLiteral("State"), state);
@@ -944,27 +836,35 @@ QVariantMap AuthManager::startDiscord()
     begin.insert(QStringLiteral("Listener"), listening ? QStringLiteral("loopback")
                                                        : QStringLiteral("manual"));
     begin.insert(QStringLiteral("Manual"), !listening);
+
     if (!listening) {
         const QString reason = QStringLiteral(
-                                   "The sign-in helper port (127.0.0.1:%1) could not be opened on "
-                                   "this PC%2. A second copy of BSI Customizer, Windows Defender "
-                                   "Firewall, a proxy or your antivirus is the usual cause.")
-                                   .arg(m_config.redirectPort)
-                                   .arg(error.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(error));
+                                  "The sign-in helper port (127.0.0.1:%1) could not be opened on "
+                                  "this PC%2. Another BSI Customizer instance or local security "
+                                  "software may be using it.")
+                                  .arg(m_config.redirectPort)
+                                  .arg(error.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(error));
         begin.insert(QStringLiteral("localIssue"), QStringLiteral("EADDRINUSE"));
         begin.insert(QStringLiteral("Reason"), reason);
         begin.insert(QStringLiteral("message"),
-                     reason + QStringLiteral(" Finish in the browser and paste the address it "
-                                             "lands on."));
+                     reason + QStringLiteral(" Finish in the browser and paste the full callback "
+                                             "URL, including its state, into the app."));
         setNote(begin.value(QStringLiteral("message")).toString(), QStringLiteral("bad"));
     } else {
         begin.insert(QStringLiteral("message"),
-                     QStringLiteral("Finish the sign-in in the browser window that just opened - "
-                                    "the app picks it up by itself."));
-        setNote(QStringLiteral("Authorize in Discord in the browser window that just opened. This "
-                               "card closes automatically when Discord returns to the app."),
-                QString());
+                     QStringLiteral("Finish the Auth0 sign-in in the browser window that just "
+                                    "opened; the app will pick it up automatically."));
+        setNote(QStringLiteral("Authorize in Auth0 in the browser window that just opened. This "
+                               "card closes automatically when Auth0 returns to the app."), QString());
     }
+
+    QTimer::singleShot(kHandoffDurationMs, this, [this, state]() {
+        if (!m_handoff.active || m_handoff.state != state || nowMs() < m_handoff.deadlineMs)
+            return;
+        Auth0Profile expired;
+        expired.message = QStringLiteral("The Auth0 sign-in timed out. Start a fresh sign-in.");
+        finishHandoff(expired);
+    });
 
     QDesktopServices::openUrl(QUrl(url));
     return begin;
@@ -977,105 +877,43 @@ QVariantMap AuthManager::completeManual(const QString &urlOrCode)
     if (link.isEmpty()) {
         out.insert(QStringLiteral("ok"), false);
         out.insert(QStringLiteral("message"),
-                   QStringLiteral("Paste the address the browser landed on after approving "
-                                  "Discord."));
+                   QStringLiteral("Paste the complete Auth0 callback URL, including its state."));
         setNote(out.value(QStringLiteral("message")).toString(), QStringLiteral("bad"));
+        return out;
+    }
+    if (!m_handoff.active || nowMs() >= m_handoff.deadlineMs) {
+        Auth0Profile expired;
+        expired.message = QStringLiteral("There is no active Auth0 sign-in, or it has timed out. "
+                                         "Start a fresh sign-in.");
+        if (m_handoff.active)
+            finishHandoff(expired);
+        else
+            setNote(expired.message, QStringLiteral("bad"));
+        out.insert(QStringLiteral("ok"), false);
+        out.insert(QStringLiteral("message"), expired.message);
         return out;
     }
 
     setBusy(true);
     setProgress(0, true);
-    setNote(QStringLiteral("Finishing the Discord sign-in..."), QString());
-
-    const DiscordProfile profile = completeDiscord(link);
+    setNote(QStringLiteral("Finishing the Auth0 sign-in…"), QString());
+    const Auth0Profile profile = completeAuth0(link);
     out.insert(QStringLiteral("ok"), profile.ok);
-    out.insert(QStringLiteral("message"),
-               profile.ok ? QStringLiteral("Discord linked.") : profile.message);
+    out.insert(QStringLiteral("message"), profile.ok
+                   ? QStringLiteral("Auth0 sign-in verified.") : profile.message);
     finishHandoff(profile);
     return out;
 }
 
-AuthManager::GuildRoleAnswer AuthManager::checkGuildRole(const QString &accessToken)
+AuthManager::Auth0Profile AuthManager::completeAuth0(const QString &urlOrCode)
 {
-    GuildRoleAnswer out;
-    if (!m_config.roleGateConfigured())
-        return out;
-
-    const QString url = QStringLiteral("%1/users/@me/guilds/%2/member")
-                            .arg(QString::fromLatin1(kApiUrl), m_config.guildId);
-    const HttpAnswer answer = httpGet(url, accessToken);
-
-    if (answer.status == 0) {
-        out.message = answer.error.isEmpty()
-                          ? QStringLiteral("Discord could not be reached to check your server "
-                                           "roles. Check the internet connection and sign in "
-                                           "again.")
-                          : QStringLiteral("Discord could not be reached to check your server "
-                                           "roles: %1")
-                                .arg(answer.error);
-        return out;
-    }
-
-    QJsonParseError parseError;
-    const QJsonObject body = QJsonDocument::fromJson(answer.body, &parseError).object();
-    const int apiCode = body.value(QStringLiteral("code")).toInt();
-
-    // 404 = 10004 unknown guild / 10007 unknown member: the sign-in worked,
-    // the account simply is not in that server. That is a gate answer, not a
-    // technical failure.
-    if (answer.status == 404) {
-        out.ok = true;
-        out.notMember = true;
-        return out;
-    }
-    if (answer.status == 403) {
-        out.missingScope = true;
-        out.message = QStringLiteral(
-                          "Discord refused the server role check (HTTP 403%1). The access token "
-                          "must carry the guilds.members.read scope - the requested scopes were "
-                          "\"%2\". Check the application in the Discord Developer Portal, then "
-                          "sign in again.")
-                          .arg(apiCode > 0 ? QStringLiteral(", code %1").arg(apiCode) : QString(),
-                               m_config.scope);
-        return out;
-    }
-    if (answer.status == 401) {
-        out.message = QStringLiteral("Discord did not accept the access token (HTTP 401). Press "
-                                     "Continue with Discord to sign in again.");
-        return out;
-    }
-    if (answer.status != 200) {
-        out.message = QStringLiteral("Discord could not check your server roles (HTTP %1%2).")
-                          .arg(answer.status)
-                          .arg(apiCode > 0 ? QStringLiteral(", code %1").arg(apiCode) : QString());
-        return out;
-    }
-
-    const QJsonValue rolesValue = body.value(QStringLiteral("roles"));
-    if (!rolesValue.isArray()) {
-        out.message = QStringLiteral("Discord returned an unexpected server member object, so "
-                                     "the role gate cannot be checked. Press Continue with Discord "
-                                     "to try again.");
-        return out;
-    }
-
-    QStringList memberRoles;
-    for (const QJsonValue &value : rolesValue.toArray()) {
-        if (value.isString())
-            memberRoles << value.toString();
-    }
-
-    out.ok = true;
-    out.granted = tierForRoles(m_config, memberRoles, &out.tier, &out.roleId);
-    return out;
-}
-
-AuthManager::DiscordProfile AuthManager::completeDiscord(const QString &urlOrCode)
-{
-    DiscordProfile profile;
-
+    Auth0Profile profile;
     if (!m_config.configured) {
-        profile.message = QStringLiteral("Discord sign-in is not set up in this build yet.");
+        profile.message = QStringLiteral("Auth0 sign-in is not configured in this build.");
+        return profile;
+    }
+    if (!m_handoff.active || nowMs() >= m_handoff.deadlineMs) {
+        profile.message = QStringLiteral("The Auth0 sign-in attempt expired. Start a fresh sign-in.");
         return profile;
     }
 
@@ -1083,160 +921,88 @@ AuthManager::DiscordProfile AuthManager::completeDiscord(const QString &urlOrCod
     QString state;
     readCode(urlOrCode, code, state);
     if (code.isEmpty()) {
-        profile.message = QStringLiteral("That link has no sign-in code in it.");
+        profile.message = QStringLiteral("That callback URL does not contain an authorization code.");
         return profile;
     }
-    const bool isRedirectUrl = urlOrCode.contains(QLatin1String("://"))
-                               || urlOrCode.contains(QLatin1Char('?'))
-                               || urlOrCode.contains(QLatin1String("code="))
-                               || urlOrCode.contains(QLatin1String("state="));
-    if ((isRedirectUrl && (state.isEmpty() || m_handoff.state.isEmpty()))
-        || (!state.isEmpty() && state != m_handoff.state)) {
-        profile.message = QStringLiteral(
-            "The sign-in state did not match this one-time Discord attempt. Start a fresh sign-in.");
+    if (state.isEmpty() || m_handoff.state.isEmpty() || state != m_handoff.state) {
+        profile.message = QStringLiteral("The callback state did not match this one-time Auth0 "
+                                         "sign-in. Start a fresh attempt.");
         return profile;
     }
 
-    // ---- code -> token (public-client PKCE) ----
-    QList<QPair<QString, QString>> fields {
+    const QString tokenUrl = auth0BaseUrl(m_config.domain) + QLatin1String(kTokenPath);
+    const QList<QPair<QString, QString>> fields {
         { QStringLiteral("client_id"), m_config.clientId },
         { QStringLiteral("grant_type"), QStringLiteral("authorization_code") },
         { QStringLiteral("code"), code },
         { QStringLiteral("redirect_uri"), m_config.redirectUri },
         { QStringLiteral("code_verifier"), m_handoff.verifier },
     };
-    // A public-client exchange must not carry an empty secret.
-    if (!m_config.clientSecret.isEmpty())
-        fields.append({ QStringLiteral("client_secret"), m_config.clientSecret });
-
-    const HttpAnswer token = httpPostForm(QString::fromLatin1(kTokenUrl), buildForm(fields).toUtf8());
+    const HttpAnswer token = httpPostForm(tokenUrl, buildForm(fields).toUtf8());
     QJsonParseError parseError;
-    const QJsonDocument tokenDoc = QJsonDocument::fromJson(token.body, &parseError);
-    const QJsonObject tokenBody = tokenDoc.object();
+    const QJsonObject tokenBody = QJsonDocument::fromJson(token.body, &parseError).object();
     const QString accessToken = tokenBody.value(QStringLiteral("access_token")).toString();
-    const QString refreshToken = tokenBody.value(QStringLiteral("refresh_token")).toString();
     if (token.status != 200 || accessToken.isEmpty()) {
-        profile.message = mapDiscordTokenError(token.status, token.body, m_config.redirectUri,
-                                               m_config.scope);
+        profile.message = mapAuth0TokenError(token.status, token.body, m_config.redirectUri,
+                                             m_config.scope);
         return profile;
     }
 
-    // ---- identity ----
-    const HttpAnswer me = httpGet(QString::fromLatin1(kApiUrl) + QStringLiteral("/users/@me"),
-                                  accessToken);
-    const QJsonDocument meDoc = QJsonDocument::fromJson(me.body, &parseError);
-    const QJsonObject user = meDoc.object();
-    if (me.status != 200 || !user.contains(QStringLiteral("id"))) {
-        profile.message = me.status == 0
-                              ? (me.error.isEmpty()
-                                     ? QStringLiteral("Discord did not return the account.")
-                                     : me.error)
-                              : QStringLiteral("Discord did not return the account (HTTP %1).")
-                                    .arg(me.status);
+    const QString userInfoUrl = auth0BaseUrl(m_config.domain) + QLatin1String(kUserInfoPath);
+    const HttpAnswer userInfo = httpGet(userInfoUrl, accessToken);
+    const QJsonObject user = QJsonDocument::fromJson(userInfo.body, &parseError).object();
+    const QString subject = user.value(QStringLiteral("sub")).toString().trimmed();
+    if (userInfo.status != 200 || subject.isEmpty()) {
+        profile.message = userInfo.status == 0
+                              ? (userInfo.error.isEmpty()
+                                     ? QStringLiteral("Auth0 could not return the signed-in identity.")
+                                     : QStringLiteral("Auth0 could not be reached: %1").arg(userInfo.error))
+                              : QStringLiteral("Auth0 could not verify the signed-in identity (HTTP %1).")
+                                    .arg(userInfo.status);
         return profile;
     }
 
-    const QString id = user.value(QStringLiteral("id")).toString();
-    const QString username = user.value(QStringLiteral("username")).toString();
-    const QString globalName = firstNonEmpty({
-        user.value(QStringLiteral("global_name")).toString(),
-        user.value(QStringLiteral("globalName")).toString(),
-    });
-
-    QVariantMap identity;
-    identity.insert(QStringLiteral("Id"), id);
-    identity.insert(QStringLiteral("Username"), username);
-    identity.insert(QStringLiteral("GlobalName"), globalName);
-    identity.insert(QStringLiteral("DisplayName"),
-                    firstNonEmpty({ globalName, username, id }));
-    identity.insert(QStringLiteral("Avatar"), user.value(QStringLiteral("avatar")).toString());
-    identity.insert(QStringLiteral("AvatarUrl"), avatarUrlFor(identity));
-    identity.insert(QStringLiteral("Provider"), QStringLiteral("discord"));
-    identity.insert(QStringLiteral("LinkedAt"),
-                    QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
-
-    // A configured server role gate is authoritative and is checked for every
-    // sign-in, even when this ID is also on the developer allowlist. The
-    // allowlist is used only when no role gate is configured.
-    const QString displayName = identity.value(QStringLiteral("DisplayName")).toString();
-    bool granted = false;
+    const QString email = user.value(QStringLiteral("email")).toString().trimmed();
+    const bool emailVerified = user.value(QStringLiteral("email_verified")).toBool();
     QString accessVia;
-    QString accessTier;
-    QString accessRole;
-
-    if (m_config.roleGateConfigured()) {
-        const GuildRoleAnswer role = checkGuildRole(accessToken);
-        if (!role.ok) {
-            profile.identity = identity;
-            profile.message = role.message;
-            return profile;
-        }
-        if (role.granted) {
-            granted = true;
-            accessVia = QStringLiteral("role");
-            accessTier = role.tier;
-            accessRole = role.roleId;
-        } else {
-            QString why;
-            if (role.notMember) {
-                why = QStringLiteral(
-                          "that account is not a member of the required Discord server (guild "
-                          "%1). Join the server%2, then press Continue with Discord again.")
-                          .arg(m_config.guildId,
-                               m_config.inviteUrl.isEmpty()
-                                   ? QString()
-                                   : QStringLiteral(": %1").arg(m_config.inviteUrl));
-            } else {
-                const QString requirement =
-                    m_config.requiredTier.isEmpty()
-                        ? QStringLiteral("one of the configured server roles")
-                        : QStringLiteral("the \"%1\" role tier").arg(m_config.requiredTier);
-                why = QStringLiteral(
-                          "none of that account's current roles in the required Discord server "
-                          "grant %1. Ask a server admin for the role.")
-                          .arg(requirement);
-            }
-            profile.identity = identity;
-            profile.message = QStringLiteral("Discord linked as %1 (ID %2), but %3")
-                                  .arg(displayName, id, why);
-            return profile;
-        }
-    } else if (allowlisted(id)) {
-        granted = true;
-        accessVia = QStringLiteral("allowlist");
-    }
-
-    identity.insert(QStringLiteral("AccessVia"), accessVia);
-    identity.insert(QStringLiteral("AccessTier"), accessTier);
-    identity.insert(QStringLiteral("AccessRole"), accessRole);
-
-    if (!granted) {
-        profile.identity = identity;
-        profile.message = m_config.allowUsers.isEmpty()
-                ? QStringLiteral(
-                      "Discord linked as %1 (ID %2), but no access gate is configured. Add "
-                      "that ID to discord.allowUsers, or configure discord.guildId + "
-                      "discord.roles + discord.requiredTier - see docs/AUTH.md.")
-                      .arg(displayName, id)
-                : QStringLiteral(
-                      "Discord linked as %1 (ID %2), but this account is not on the "
-                      "allowlist.")
-                      .arg(displayName, id);
+    if (!allowedByPolicy(m_config, subject, email, emailVerified, &accessVia)) {
+        profile.message = !email.isEmpty() && !emailVerified
+                              ? QStringLiteral("Auth0 verified the account, but its email is not "
+                                               "verified and the account is not on the subject allowlist.")
+                              : QStringLiteral("This Auth0 account is not on the configured access "
+                                               "allowlist. Ask an administrator to add its subject "
+                                               "or verified email.");
         return profile;
     }
+
+    const QString username = user.value(QStringLiteral("nickname")).toString();
+    const QString displayName = !user.value(QStringLiteral("name")).toString().trimmed().isEmpty()
+                                    ? user.value(QStringLiteral("name")).toString().trimmed()
+                                    : (!username.isEmpty() ? username
+                                                           : (!email.isEmpty() ? email : subject));
+    QVariantMap identity;
+    identity.insert(QStringLiteral("Id"), subject);
+    identity.insert(QStringLiteral("Subject"), subject);
+    identity.insert(QStringLiteral("Username"), username);
+    identity.insert(QStringLiteral("DisplayName"), displayName);
+    identity.insert(QStringLiteral("Email"), email);
+    identity.insert(QStringLiteral("EmailVerified"), emailVerified);
+    identity.insert(QStringLiteral("AvatarUrl"), user.value(QStringLiteral("picture")).toString());
+    identity.insert(QStringLiteral("Provider"), QStringLiteral("auth0"));
+    identity.insert(QStringLiteral("Auth0Domain"), m_config.domain);
+    identity.insert(QStringLiteral("AccessVia"), accessVia);
+    identity.insert(QStringLiteral("LinkedAt"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
 
     profile.ok = true;
     profile.identity = identity;
-    profile.refreshToken = refreshToken;
+    profile.refreshToken = tokenBody.value(QStringLiteral("refresh_token")).toString();
     return profile;
 }
 
-void AuthManager::finishHandoff(const DiscordProfile &profile)
+void AuthManager::finishHandoff(const Auth0Profile &profile)
 {
     const bool wasActive = m_handoff.active;
     m_handoff = Handoff();
-    // The hand-off is over either way - whether the code came back through the
-    // loopback listener or was pasted by hand, the helper port goes down.
     stopLoopback();
 
     if (profile.ok) {
@@ -1249,24 +1015,26 @@ void AuthManager::finishHandoff(const DiscordProfile &profile)
         const bool credentialSaved = identitySaved && !profile.refreshToken.isEmpty()
                                      && m_store.saveRefreshToken(profile.refreshToken,
                                                                  &credentialError);
-        QString successMessage = QStringLiteral("Discord linked. Current Discord access was verified.");
-        if (!identitySaved) {
-            successMessage = QStringLiteral("Signed in for this run, but the saved identity could not "
-                                           "be written (%1).")
-                                 .arg(saveError);
-        } else {
-            emit sessionChanged();
-            if (!credentialSaved)
-                successMessage = QStringLiteral("Signed in for this run. The Discord refresh token "
-                                                "could not be saved securely, so sign in again next time.");
-        }
+        if (!credentialSaved)
+            m_store.clearRefreshToken();
+        if (!identitySaved)
+            m_store.clear();
 
+        QString message = QStringLiteral("Auth0 sign-in verified. Your configured access was confirmed.");
+        if (identitySaved && !credentialSaved)
+            message = QStringLiteral("Signed in for this run. Auth0 did not provide a refresh token "
+                                     "or secure session storage was unavailable, so sign in again "
+                                     "next time.");
+        else if (!identitySaved)
+            message = QStringLiteral("Signed in for this run, but the local session could not be "
+                                     "saved (%1). Sign in again next time.").arg(saveError);
+
+        emit sessionChanged();
         setBusy(false);
         setProgress(100, false);
-        setNote(successMessage, identitySaved && credentialSaved
-                                   ? QStringLiteral("good") : QString());
+        setNote(message, identitySaved && credentialSaved ? QStringLiteral("good") : QString());
         setAuthorized(true);
-        emit signInFinished(true, QStringLiteral("Discord linked."));
+        emit signInFinished(true, QStringLiteral("Auth0 sign-in verified."));
         return;
     }
 
@@ -1275,19 +1043,18 @@ void AuthManager::finishHandoff(const DiscordProfile &profile)
     if (!profile.message.isEmpty())
         setNote(profile.message, QStringLiteral("bad"));
     else if (wasActive)
-        setNote(QStringLiteral("The Discord sign-in did not finish. Press the Discord button to "
-                               "try again."),
+        setNote(QStringLiteral("The Auth0 sign-in did not finish. Start a fresh attempt."),
                 QStringLiteral("bad"));
     emit signInFinished(false, profile.message);
 }
 
-void AuthManager::cancelDiscord()
+void AuthManager::cancelAuth0()
 {
     m_handoff = Handoff();
     stopLoopback();
     setBusy(false);
     setProgress(0, false);
-    setNote(QStringLiteral("Discord sign-in cancelled."), QString());
+    setNote(QStringLiteral("Auth0 sign-in cancelled."), QString());
 }
 
 bool AuthManager::recheckSavedSession(bool interactiveIfCredentialMissing)
@@ -1303,6 +1070,17 @@ bool AuthManager::recheckSavedSession(bool interactiveIfCredentialMissing)
         setProgress(0, false);
         return false;
     }
+    if (!sessionMatchesConfiguredIssuer(m_store.identity())) {
+        m_store.clear();
+        emit sessionChanged();
+        setBusy(false);
+        setProgress(0, false);
+        setNote(QStringLiteral("The saved session belongs to a different identity provider. "
+                               "Sign in with Auth0 again."), QStringLiteral("bad"));
+        if (interactiveIfCredentialMissing)
+            startAuth0();
+        return false;
+    }
 
     setAuthorized(false);
     setBusy(true);
@@ -1312,144 +1090,109 @@ bool AuthManager::recheckSavedSession(bool interactiveIfCredentialMissing)
     if (oldRefreshToken.isEmpty()) {
         setBusy(false);
         setProgress(0, false);
-        setNote(QStringLiteral("Your saved sign-in cannot be checked securely. Sign in with Discord "
-                               "again to verify your current server role."),
-                QStringLiteral("bad"));
+        setNote(QStringLiteral("The saved Auth0 sign-in cannot be checked securely. Sign in again "
+                               "to verify your current access."), QStringLiteral("bad"));
         if (interactiveIfCredentialMissing)
-            startDiscord();
+            startAuth0();
         return false;
     }
 
-    QList<QPair<QString, QString>> fields {
+    const QString tokenUrl = auth0BaseUrl(m_config.domain) + QLatin1String(kTokenPath);
+    const QList<QPair<QString, QString>> fields {
         { QStringLiteral("client_id"), m_config.clientId },
         { QStringLiteral("grant_type"), QStringLiteral("refresh_token") },
         { QStringLiteral("refresh_token"), oldRefreshToken },
     };
-    if (!m_config.clientSecret.isEmpty())
-        fields.append({ QStringLiteral("client_secret"), m_config.clientSecret });
-
-    const HttpAnswer token = httpPostForm(QString::fromLatin1(kTokenUrl),
-                                          buildForm(fields).toUtf8());
+    const HttpAnswer token = httpPostForm(tokenUrl, buildForm(fields).toUtf8());
     QJsonParseError parseError;
     const QJsonObject tokenBody = QJsonDocument::fromJson(token.body, &parseError).object();
     const QString accessToken = tokenBody.value(QStringLiteral("access_token")).toString();
-    const QString newRefreshToken = tokenBody.value(QStringLiteral("refresh_token")).toString();
     if (token.status != 200 || accessToken.isEmpty()) {
-        if (token.status == 400
-            && tokenBody.value(QStringLiteral("error")).toString()
-                   == QLatin1String("invalid_grant"))
-            m_store.clearRefreshToken();
+        if (isInvalidRefreshCredential(tokenBody)) {
+            m_store.clear();
+            emit sessionChanged();
+        }
         setBusy(false);
         setProgress(0, false);
         const QString detail = token.status == 0
                                    ? (token.error.isEmpty()
-                                          ? QStringLiteral("Discord could not be reached.")
+                                          ? QStringLiteral("Auth0 could not be reached.")
                                           : token.error)
-                                   : mapDiscordTokenError(token.status, token.body,
-                                                         m_config.redirectUri, m_config.scope);
-        setNote(QStringLiteral("Current Discord access could not be verified; the tool remains "
-                               "locked. %1").arg(detail), QStringLiteral("bad"));
+                                   : mapAuth0TokenError(token.status, token.body, m_config.redirectUri,
+                                                        m_config.scope);
+        setNote(QStringLiteral("Current Auth0 access could not be verified; the tool remains locked. "
+                               "%1").arg(detail), QStringLiteral("bad"));
+        emit signInFinished(false, detail);
         return false;
     }
 
-    // Discord may rotate the refresh token. Persist the new one immediately so
-    // a later profile/role API outage does not leave only an invalid old token.
-    const QString tokenToSave = newRefreshToken.isEmpty() ? oldRefreshToken : newRefreshToken;
+    // Auth0 refresh-token rotation can invalidate the old token immediately.
+    // Persist a replacement before the next network call; otherwise retain the
+    // old token when the tenant does not rotate refresh tokens.
+    const QString rotatedToken = tokenBody.value(QStringLiteral("refresh_token")).toString();
+    const QString tokenToSave = rotatedToken.isEmpty() ? oldRefreshToken : rotatedToken;
     QString tokenSaveError;
-    bool refreshSaved = m_store.saveRefreshToken(tokenToSave, &tokenSaveError);
+    const bool refreshSaved = m_store.saveRefreshToken(tokenToSave, &tokenSaveError);
     if (!refreshSaved)
         m_store.clearRefreshToken();
 
-    const HttpAnswer me = httpGet(QString::fromLatin1(kApiUrl) + QStringLiteral("/users/@me"),
-                                  accessToken);
-    const QJsonObject user = QJsonDocument::fromJson(me.body, &parseError).object();
+    const QString userInfoUrl = auth0BaseUrl(m_config.domain) + QLatin1String(kUserInfoPath);
+    const HttpAnswer userInfo = httpGet(userInfoUrl, accessToken);
+    const QJsonObject user = QJsonDocument::fromJson(userInfo.body, &parseError).object();
     const QVariantMap savedIdentity = m_store.identity();
-    const QString savedId = savedIdentity.value(QStringLiteral("Id")).toString();
-    const QString currentId = user.value(QStringLiteral("id")).toString();
-    if (me.status != 200 || currentId.isEmpty() || currentId != savedId) {
-        if (me.status == 401 || (me.status == 200 && currentId != savedId)) {
+    const QString savedSubject = savedIdentity.value(QStringLiteral("Subject")).toString();
+    const QString subject = user.value(QStringLiteral("sub")).toString().trimmed();
+    if (userInfo.status != 200 || subject.isEmpty() || subject != savedSubject) {
+        if (userInfo.status == 401 || (userInfo.status == 200 && subject != savedSubject)) {
             m_store.clear();
             emit sessionChanged();
         }
         setBusy(false);
         setProgress(0, false);
-        setNote(me.status == 0
-                    ? QStringLiteral("Discord could not be reached to verify this account; the "
-                                     "tool remains locked.")
-                    : QStringLiteral("Discord could not verify the saved account. Sign in again; "
+        setNote(userInfo.status == 0
+                    ? QStringLiteral("Auth0 could not be reached to verify this account; the tool "
+                                     "remains locked.")
+                    : QStringLiteral("Auth0 could not verify the saved identity. Sign in again; "
                                      "the tool remains locked."),
                 QStringLiteral("bad"));
+        emit signInFinished(false, note());
         return false;
     }
 
-    QVariantMap identity = savedIdentity;
-    const QString username = user.value(QStringLiteral("username")).toString();
-    const QString globalName = firstNonEmpty({
-        user.value(QStringLiteral("global_name")).toString(),
-        user.value(QStringLiteral("globalName")).toString(),
-    });
-    identity.insert(QStringLiteral("Username"), username);
-    identity.insert(QStringLiteral("GlobalName"), globalName);
-    identity.insert(QStringLiteral("DisplayName"), firstNonEmpty({ globalName, username, currentId }));
-    identity.insert(QStringLiteral("Avatar"), user.value(QStringLiteral("avatar")).toString());
-    identity.insert(QStringLiteral("AvatarUrl"), avatarUrlFor(identity));
-
+    const QString email = user.value(QStringLiteral("email")).toString().trimmed();
+    const bool emailVerified = user.value(QStringLiteral("email_verified")).toBool();
     QString accessVia;
-    QString accessTier;
-    QString accessRole;
-    bool granted = false;
-    if (m_config.roleGateConfigured()) {
-        // Server role is authoritative even if this ID also appears in the
-        // local allowlist. Never trust the role ID cached in session.json.
-        const GuildRoleAnswer role = checkGuildRole(accessToken);
-        if (!role.ok) {
-            setBusy(false);
-            setProgress(0, false);
-            setNote(QStringLiteral("Could not re-check your current Discord server role; the tool "
-                                   "remains locked. %1").arg(role.message),
-                    QStringLiteral("bad"));
-            return false;
-        }
-        if (!role.granted) {
-            m_store.clear();
-            emit sessionChanged();
-            setBusy(false);
-            setProgress(0, false);
-            setNote(role.notMember
-                        ? QStringLiteral("This Discord account is no longer in the required server. "
-                                         "The tool remains locked.")
-                        : QStringLiteral("This Discord account no longer has the required server "
-                                         "role. The tool remains locked."),
-                    QStringLiteral("bad"));
-            return false;
-        }
-        granted = true;
-        accessVia = QStringLiteral("role");
-        accessTier = role.tier;
-        accessRole = role.roleId;
-    } else if (allowlisted(currentId)) {
-        granted = true;
-        accessVia = QStringLiteral("allowlist");
-    }
-
-    if (!granted) {
+    if (!allowedByPolicy(m_config, subject, email, emailVerified, &accessVia)) {
         m_store.clear();
         emit sessionChanged();
         setBusy(false);
         setProgress(0, false);
-        setNote(QStringLiteral("This Discord account no longer passes the configured access gate. "
-                               "The tool remains locked."), QStringLiteral("bad"));
+        setNote(QStringLiteral("This Auth0 account no longer passes the configured access "
+                               "allowlist. The tool remains locked."), QStringLiteral("bad"));
+        emit signInFinished(false, note());
         return false;
     }
 
+    QVariantMap identity = savedIdentity;
+    const QString username = user.value(QStringLiteral("nickname")).toString();
+    const QString name = user.value(QStringLiteral("name")).toString().trimmed();
+    identity.insert(QStringLiteral("Id"), subject);
+    identity.insert(QStringLiteral("Subject"), subject);
+    identity.insert(QStringLiteral("Username"), username);
+    identity.insert(QStringLiteral("DisplayName"), !name.isEmpty()
+                        ? name : (!username.isEmpty() ? username : (!email.isEmpty() ? email : subject)));
+    identity.insert(QStringLiteral("Email"), email);
+    identity.insert(QStringLiteral("EmailVerified"), emailVerified);
+    identity.insert(QStringLiteral("AvatarUrl"), user.value(QStringLiteral("picture")).toString());
+    identity.insert(QStringLiteral("Provider"), QStringLiteral("auth0"));
+    identity.insert(QStringLiteral("Auth0Domain"), m_config.domain);
     identity.insert(QStringLiteral("AccessVia"), accessVia);
-    identity.insert(QStringLiteral("AccessTier"), accessTier);
-    identity.insert(QStringLiteral("AccessRole"), accessRole);
+
     QString saveError;
     const bool identitySaved = m_store.saveIdentity(identity, &saveError);
     if (!identitySaved) {
         m_store.clear();
-        refreshSaved = false;
+        emit sessionChanged();
     }
 
     m_user = identity;
@@ -1457,11 +1200,12 @@ bool AuthManager::recheckSavedSession(bool interactiveIfCredentialMissing)
     emit sessionChanged();
     setBusy(false);
     setProgress(100, false);
-    setNote(refreshSaved
-                ? QStringLiteral("Welcome back - your current Discord server access was verified.")
-                : QStringLiteral("Discord verified this run, but secure session storage failed. "
-                                 "Sign in again next time."),
-            refreshSaved ? QStringLiteral("good") : QString());
+    const bool resumable = refreshSaved && identitySaved;
+    setNote(resumable
+                ? QStringLiteral("Welcome back. Auth0 verified the current identity and access.")
+                : QStringLiteral("Auth0 verified this run, but the secure session could not be "
+                                 "saved. Sign in again next time."),
+            resumable ? QStringLiteral("good") : QString());
     setAuthorized(true);
     emit signInFinished(true, QStringLiteral("Welcome back."));
     return true;
@@ -1476,7 +1220,7 @@ void AuthManager::forgetSaved()
 {
     m_store.clear();
     emit sessionChanged();
-    setNote(QStringLiteral("Sign in with Discord to unlock BSI Customizer."), QString());
+    setNote(QStringLiteral("Sign in with Auth0 to unlock BSI Customizer."), QString());
     setProgress(0, false);
 }
 
@@ -1489,5 +1233,5 @@ void AuthManager::signOut()
     setAuthorized(false);
     setBusy(false);
     setProgress(0, false);
-    setNote(QStringLiteral("Signed out. Sign in with Discord to continue."), QString());
+    setNote(QStringLiteral("Signed out. Sign in with Auth0 to continue."), QString());
 }

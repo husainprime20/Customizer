@@ -8,7 +8,7 @@ The HTML concept in `prototype/` has been adapted to the production Qt Quick int
 - A quieter title bar with current-page breadcrumbs, grouped sidebar navigation, and the existing window controls.
 - A scrollable overview with a hero, toolkit shortcuts, real installation/resource/workspace counts, installation selection, and editable target paths.
 - Shared flat cards, buttons, navigation items, toggles, and notifications across the existing editors.
-- Restyled sign-in surfaces without changing Discord authorization, saved-session resume, or manual callback flows.
+- Restyled sign-in surfaces while retaining backend authorization guards, saved-session resume, and callback validation.
 - A collapsed-by-default activity log that automatically expands on errors.
 - Keyboard focus/activation for shared action buttons and sidebar entries.
 

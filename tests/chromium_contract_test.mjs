@@ -42,9 +42,10 @@ console.log(`PASS: ${new Set(commands).size} bridge commands covered by native l
 const workflow = read('.github/workflows/chromium.yml');
 assert.ok(workflow.includes('ZLP_AUTH_JSON: ${{ secrets.ZLP_AUTH_JSON || secrets.BSIC_AUTH_JSON }}'));
 assert.ok(workflow.includes('-DBSI_REQUIRE_EMBEDDED_AUTH=ON'));
-assert.ok(test.includes('const bool policyReady = auth.configured() && config.roleGateConfigured()'));
-assert.ok(test.includes('!AuthManager::embeddedAuthJson().isEmpty() && config.clientSecret.isEmpty()'));
-console.log('PASS: Chromium bundle embeds and verifies its locked Discord public-client policy.');
+assert.ok(test.includes('const bool policyReady = auth.configured() && !config.domain.isEmpty()'));
+assert.ok(test.includes('(!config.allowedSubjects.isEmpty() || !config.allowedEmails.isEmpty())'));
+assert.ok(test.includes('!AuthManager::embeddedAuthJson().isEmpty()'));
+console.log('PASS: Chromium bundle embeds and verifies its locked Auth0 public-client policy.');
 
 const shell = read('src/chromium/ChromiumMain.qml');
 assert.ok(shell.includes('Qt.callLater(function()'), 'Unwind native calls before destroying the renderer on sign-out');

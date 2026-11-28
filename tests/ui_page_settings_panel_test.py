@@ -536,10 +536,9 @@ QtObject {
     property bool progressIndeterminate: false
     property string note: ""
     property string noteKind: ""
-    property string inviteUrl: ""
     property string setupHint: ""
     function signOut() { authorized = false; }
-    function startDiscord() { return {Manual: true}; }
+    function startAuth0() { return {Manual: true}; }
     function continueSaved() {}
     function completeManual(value) {}
     function forgetSaved() {}

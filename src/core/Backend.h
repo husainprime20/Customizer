@@ -62,7 +62,7 @@ public:
 
     // ---- sign-in gate (the Premium-Optimizer rule: the renderer is not the
     //      gate) ----
-    // While an AuthManager is attached and the Discord sign-in has not been
+    // While an AuthManager is attached and Auth0 sign-in has not been
     // verified, every action below refuses to run. Tests and the CLI build
     // Backend without an AuthManager and stay ungated.
     void setAuthManager(AuthManager *auth);

@@ -3,7 +3,7 @@
 ## Normal entry point
 
 The Windows portable/installer workflow now builds with `BSI_CHROMIUM_UI=ON`.
-Double-clicking that build opens `ChromiumMain.qml`: the existing native Discord
+Double-clicking that build opens `ChromiumMain.qml`: the existing native Auth0
 login gate followed by the **actual HTML/CSS/JavaScript workspace**. The supplied
 `gemini-code-1793470243134.html` is the presentation reference, not a Python bridge
 or a replacement EXE patcher. Its original concept credit is retained.
@@ -61,7 +61,7 @@ emulator's playback; there is no automatic encoder/converter.
   validation, backups, capacity checks and recovery journals remain authoritative.
 - Renderer crashes never automatically retry a write. Inspect the target and
   backup before retrying an interrupted operation.
-- A disconnected browser preview cannot patch files or bypass Discord login.
+- A disconnected browser preview cannot patch files or bypass Auth0 login.
 
 ## Packaging and verification
 
@@ -76,5 +76,5 @@ publishes a public release.
 Automated browser tests use **test-only mock transport**, checking request
 arguments and UI behavior; they are not authenticated C++ engine end-to-end
 certification. Native engine fixtures and Windows deployment tests remain
-separate. Real Discord OAuth and every emulator version still require target-PC
+separate. Real Auth0 OAuth and every emulator version still require target-PC
 verification. See [CHROMIUM-UI.md](CHROMIUM-UI.md) for the bridge/security design.
