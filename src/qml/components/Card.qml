@@ -42,7 +42,15 @@ Rectangle {
     radius: 18
     border.width: 0
 
-    // Soft ambient elevation shadow beneath the frosted glass panel.
+    // Deep skeuomorphic drop shadow beneath the raised panel.
+    Rectangle {
+        x: 2; y: 6
+        width: parent.width - 4
+        height: parent.height
+        radius: card.radius
+        color: Qt.rgba(0, 0, 0, Theme.dark ? 0.55 : 0.18)
+        z: -2
+    }
     Rectangle {
         x: 1; y: 3
         width: parent.width - 2

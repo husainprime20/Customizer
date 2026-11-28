@@ -85,12 +85,12 @@ RowLayout {
             border.color: control.checked ? Qt.rgba(1, 1, 1, 0.6) : Theme.borderStrong
             Behavior on x { NumberAnimation { duration: Theme.motionDuration; easing.type: Easing.OutCubic } }
 
-            // Tiny tactile dimple / LED pip on the knob face.
+            // Knob specular rim for raised tactile feel.
             Rectangle {
-                anchors.centerIn: parent
-                width: 5; height: 5; radius: 2.5
-                color: control.checked ? Theme.accent : Theme.tertiary
-                opacity: control.checked ? 0.9 : 0.45
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.leftMargin: 3; anchors.rightMargin: 3; anchors.topMargin: 1
+                height: 1; radius: 9.5
+                color: Qt.rgba(1, 1, 1, 0.85)
             }
         }
 

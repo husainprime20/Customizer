@@ -12,6 +12,14 @@ Basic.TextField {
     selectByMouse: true
     background: Rectangle {
         radius: 10
+        // Recessed well outer shadow for depth.
+        Rectangle {
+            x: 1; y: 2
+            width: parent.width - 2; height: parent.height
+            radius: 10
+            color: Theme.dropShadow
+            z: -1
+        }
         gradient: Gradient {
             GradientStop { position: 0.0; color: Theme.troughTop }
             GradientStop { position: 1.0; color: Theme.troughBottom }

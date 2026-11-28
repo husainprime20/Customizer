@@ -47,7 +47,7 @@ QtObject {
     readonly property color troughBottom: dark ? "#14141B" : "#F3F4FA"
     readonly property color bevelTop: dark ? "#24242E" : "#FFFFFF"
     readonly property color bevelBottom: dark ? "#121218" : "#E9EAF2"
-    readonly property color dropShadow: dark ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(0.06, 0.07, 0.14, 0.10)
+    readonly property color dropShadow: dark ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(0.04, 0.05, 0.12, 0.22)
 
     // Compatibility aliases used by existing editors and the sign-in gate.
     readonly property color neon: accent
