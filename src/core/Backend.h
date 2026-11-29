@@ -326,7 +326,8 @@ signals:
 
 private:
     void invalidatePlayerAnalysis();
-    QVariantMap runBackground(const std::function<QVariantMap(Backend &)> &operation);
+    QVariantMap runBackground(const std::function<QVariantMap(Backend &)> &operation,
+                              bool notifyWorkspaceChanged = true);
     void copyPatchState(const Backend &source);
     bool m_busy = false;
     bool m_backgroundWorker = false;

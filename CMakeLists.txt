@@ -41,10 +41,10 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControl
 
 qt_standard_project_setup(REQUIRES 6.5)
 
-# Staged UI migration: keep native builds/deployment unchanged unless requested.
-# Qt WebEngine ships Chromium helpers, locales and .pak data; it is not a
-# system-browser/localhost service and needs a complete Qt deployment.
-option(BSI_CHROMIUM_UI "Build optional legacy Chromium workspace" OFF)
+# The production workspace is HTML/CSS rendered by Qt WebEngine (Chromium),
+# hosted inside the existing Qt Quick window and backed by the native C++ bridge.
+# Native-only development/recovery builds can explicitly disable this option.
+option(BSI_CHROMIUM_UI "Build the Qt WebEngine Chromium workspace" ON)
 if(BSI_CHROMIUM_UI)
     find_package(Qt6 6.5 REQUIRED COMPONENTS WebEngineQuick WebChannel)
 endif()
@@ -379,6 +379,31 @@ qt_add_resources(BSICustomizer "settings_panel_icons"
         src/assets/settings-panel-icons/about.svg
 )
 
+set(BSI_NUCLEO_GLASS_ICONS
+    src/web/nucleo-glass/grid.svg
+    src/web/nucleo-glass/color-palette.svg
+    src/web/nucleo-glass/image.svg
+    src/web/nucleo-glass/gauge.svg
+    src/web/nucleo-glass/circle-check.svg
+    src/web/nucleo-glass/video.svg
+    src/web/nucleo-glass/sliders-vertical.svg
+    src/web/nucleo-glass/help-chat.svg
+    src/web/nucleo-glass/gear.svg
+    src/web/nucleo-glass/circle-info.svg
+    src/web/nucleo-glass/sparkle.svg
+    src/web/nucleo-glass/wrench-screwdriver.svg
+    src/web/nucleo-glass/storage.svg
+    src/web/nucleo-glass/box-archive.svg
+    src/web/nucleo-glass/app-stack.svg
+    src/web/nucleo-glass/code-editor.svg
+    src/web/nucleo-glass/refresh.svg
+)
+foreach(_icon IN LISTS BSI_NUCLEO_GLASS_ICONS)
+    get_filename_component(_icon_name "${_icon}" NAME)
+    set_source_files_properties("${_icon}" PROPERTIES
+        QT_RESOURCE_ALIAS "nucleo-glass/${_icon_name}")
+endforeach()
+
 qt_add_qml_module(BSICustomizer
     URI BSICustomizer
     VERSION 1.0
@@ -459,6 +484,7 @@ qt_add_qml_module(BSICustomizer
         src/qml/img/orb-blue.png
         src/qml/img/orb-green.png
         src/qml/img/orb-violet.png
+        ${BSI_NUCLEO_GLASS_ICONS}
 )
 
 # Short, space-free qrc path used by main.cpp for the window/taskbar icon:
@@ -510,8 +536,8 @@ if(BSI_CHROMIUM_UI)
     target_include_directories(BSICustomizer PRIVATE src)
     target_compile_definitions(BSICustomizer PRIVATE BSI_CHROMIUM_UI=1)
     target_link_libraries(BSICustomizer PRIVATE Qt6::WebEngineQuick Qt6::WebChannel)
-    # Keep optional WebEngine imports outside the native-only qmldir scanned by
-    # the existing production packager, but retain the runtime URL/relative pages.
+    # Keep the WebEngine root outside the shared native QML module scan while
+    # retaining its runtime URL and local embedded-page resources.
     set_source_files_properties(src/chromium/ChromiumMain.qml PROPERTIES
         QT_RESOURCE_ALIAS "src/qml/ChromiumMain.qml")
     qt_add_resources(BSICustomizer "bsi_chromium_qml"
@@ -520,6 +546,7 @@ if(BSI_CHROMIUM_UI)
     qt_add_resources(BSICustomizer "bsi_chromium_assets"
         PREFIX "/bsi-web" BASE "src/web"
         FILES src/web/index.html src/web/styles.css src/web/transport.js src/web/resource-search.js src/web/editors.js src/web/maintenance.js src/web/effects.js src/web/addons.js src/web/app.js src/web/icon.png
+            ${BSI_NUCLEO_GLASS_ICONS}
             src/web/fonts/manrope-latin.woff2 src/web/fonts/plus-jakarta-sans-latin.woff2
             src/web/fonts/NotoSansMath-Regular.ttf src/web/fonts/NotoSansMath-LICENSE.txt
             src/web/fonts/manrope-LICENSE.txt src/web/fonts/plus-jakarta-sans-LICENSE.txt)

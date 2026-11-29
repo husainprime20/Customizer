@@ -54,7 +54,7 @@ Item {
                     height: 1; color: Theme.glassEdgeTop
                 }
                 FrameCorners { anchors.fill: parent; anchors.margins: 20; tint: Theme.tertiary }
-                MiniPlayer { width: 240; height: 140; anchors.centerIn: parent; tint: "#74688d" }
+                MiniPlayer { width: 240; height: 140; anchors.centerIn: parent; tint: Theme.accent }
             }
             Label { text: qsTr("QML + C++  •  Local tools  •  Verified recovery"); color: Theme.textDim; font.pixelSize: 11 }
         }

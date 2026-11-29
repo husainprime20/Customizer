@@ -1,8 +1,10 @@
-# Forge-inspired shell and Add-ons
+# Qt WebEngine workspace and Add-ons
 
-As of 4.0.1 the normal frontend is native QML. The optional legacy Chromium frontend shares the original
-C++ authentication, patching and recovery engines. The shell uses a stable,
-labelled navigation rail, graphite surfaces, gradient background and backend logs.
+As of 4.0.1 the normal frontend is Qt WebEngine / Chromium inside the Qt Quick
+window. The native QML recovery shell remains available and both frontends share
+the original C++ authentication, patching and recovery engines. The production
+workspace uses a permanent labelled vertical rail, calm layered surfaces and
+backend activity logs.
 The incomplete imported four-page QML routing is replaced with one working
 instance of each editor. Customizer Settings remains a single draggable modal;
 Backups and Add-ons are distinct destinations. No automatic resource scan was
@@ -44,7 +46,7 @@ the shell is reference-inspired, not a pixel-exact Forge import.
 The native Skin Studio now exposes stage, dry-run and apply alongside profile
 import/export, user names, geometry, palette overrides and explicit SVG mappings.
 Motion and pack names remain authoring metadata, not player animation/branding
-injection. Full-emulator skin coverage is unfinished. The legacy HTML frontend
+injection. Full-emulator skin coverage is unfinished. The Qt WebEngine workspace
 retains its earlier fixed-collection workflow.
 Preview selection is not deployment: it never replaces an already staged pack.
 

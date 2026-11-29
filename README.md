@@ -3,26 +3,27 @@
 [![CI](https://github.com/MrPcGamerYT/BSI-Customizer/actions/workflows/ci.yml/badge.svg)](https://github.com/MrPcGamerYT/BSI-Customizer/actions/workflows/ci.yml)
 
 Windows desktop customizer for **BlueStacks / MSI App Player**, with a
-Forge-inspired dark workspace, the existing C++ patch engines and Auth0 sign-in.
+Qt-hosted slate-and-teal workspace, the existing C++ patch engines and Auth0 sign-in.
 The source version is **4.0.1**; that label does not mean this exact source snapshot
 has been published as a release. Check the build's commit and verification results
 before downloading.
 
 ## GUI and navigation
 
-- **Default frontend (4.0.1): QML + Qt Quick Controls**, backed by C++.
-  Standard portable/installer builds set `BSI_CHROMIUM_UI=OFF`; no HTML renderer
-  or Chromium runtime is required for the Customizer UI.
-- **Windows typography:** installed Inter / JetBrains Mono fonts. Microsoft
-  font binaries are not redistributed. Non-Windows tests retain bundled fallbacks.
-- **Legacy frontend:** the HTML workspace is retained for compatibility development
-  only. Build with `BSI_CHROMIUM_UI=ON` and explicitly launch `--web-ui` to use it;
-  `--native-ui` still forces the native shell.
-- **Authorization:** the redesigned native login uses Auth0, saved-session
-  revalidation and a state-checked manual callback. UI styling does not bypass backend guards.
+- **Default frontend (4.0.1): Qt WebEngine / Chromium hosted inside Qt Quick.**
+  HTML, CSS and JavaScript are embedded as Qt resources; the native Auth0 gate,
+  Qt WebChannel and C++ patch engines remain authoritative. The standard release
+  builds include the matching Qt WebEngine runtime.
+- **Native recovery frontend:** `--native-ui` opens the QML shell when Chromium is
+  compiled in. Set `BSI_CHROMIUM_UI=OFF` only for an explicitly native-only build;
+  CI continues to exercise that fallback.
+- **Authorization:** native Auth0 sign-in, saved-session revalidation and the
+  state-checked manual callback remain in place. The renderer cannot bypass
+  backend authorization or operation guards.
 
-The shell has a stable labelled sidebar, graphite surfaces, a subtle gradient
-background, backend activity logs and these navigation groups:
+The Chromium workspace now uses a permanent, labelled vertical sidebar, a
+structured page hierarchy, restrained sea-glass surfaces, and coordinated dark
+slate and warm-stone light themes. Navigation is grouped as follows:
 
 | Group | Destinations |
 | --- | --- |
@@ -34,11 +35,11 @@ background, backend activity logs and these navigation groups:
 | Recovery | Backups |
 | Collection | Add-ons |
 
-This table describes the legacy Chromium navigation; native editors remain available through the labelled QML sidebar. Customizer **Settings** opens
-as a modal with Appearance, Updates and About tabs; it is separate from the
-emulator's Settings-panel rebuild. The native shell retains its eleven original
-editors plus Backups and Add-ons. **Resource scans are manual**: opening a page
-does not start Scan Resources.
+Customizer **Settings** opens as a modal with Appearance, Updates and About
+tabs; it is separate from the emulator's Settings-panel rebuild. The native
+QML shell remains available as a recovery frontend and retains its original
+feature editors plus Backups and Add-ons. **Resource scans are manual**: opening
+a page does not start Scan Resources.
 
 ### Native Skin Studio (4.0.1)
 
@@ -104,14 +105,15 @@ trusted DLL beside the EXE, enter its filename (default `zlag.dll`) and an exact
 existing native function export (default `zlag_init`), inspect the hash-bound
 plan, then explicitly review/confirm. Protected unique backups and
 verified restore are separate from GIF RPC; the uploaded scripts are not run or
-bundled. The optional Chromium collection opens the same native controls.
+bundled. The Qt WebEngine workspace and native QML recovery shell share the same native controls.
 
 After patching, recipients need the **EXE with that DLL and its dependencies** in
 a compatible emulator installation, **not Python, Node, scripts or BSI running**.
 Windows performs normal DLL initialization; **no exported initializer such as
 `zlag_init` is called**. A missing or incompatible DLL can stop startup and
 patching invalidates the EXE signature. No payload DLL is included or certified.
-See [the feature, recovery and verification guide](docs/DLL-STARTUP.md) and
+The Chromium workspace and native QML recovery shell expose the same protected
+controls. See [the feature, recovery and verification guide](docs/DLL-STARTUP.md) and
 [the supplied-script safety review](docs/DLL-STARTUP-REVIEW.md).
 
 ## Sign-in gate (Auth0)
@@ -151,10 +153,9 @@ test artifacts without publishing a public release. Artifacts expire and may
 require a GitHub sign-in to download; published release assets are separate.
 
 The portable launcher bundles the native application runtime, including Qt/QML
-plugins, SVG support and VC runtime dependencies. Chromium is bundled only in
-explicitly enabled legacy builds. It extracts into a private
-temporary directory and cleans up on normal exit; it does not download the runtime
-on launch. This is **not** an offline authorization bypass: Auth0 sign-in and
+plugins, SVG support, Qt WebEngine/Chromium and VC runtime dependencies for the
+default build. It extracts into a private temporary directory and cleans up on
+normal exit; it does not download the runtime on launch. This is **not** an offline authorization bypass: Auth0 sign-in and
 saved-session revalidation require network access. The running portable EXE cannot overwrite itself; the
 configured updater uses the installer to replace installed files.
 
@@ -1009,7 +1010,7 @@ the intent, mention the bot in the message, or let `publish.mjs` post it).
 
 ## Build and verify
 
-Requires CMake 3.21+, C++17, and Qt 6.5+ with Core, Gui, Network, Qml, Quick, QuickControls2, Svg and Multimedia. The optional legacy frontend additionally requires WebEngineQuick and WebChannel. Standard 4.0.1 Windows packaging uses native Qt 6.8.3 with Multimedia. **Qt 6 builds the customizer UI; it does not limit FPS patching to Qt 6 installations. Qt 5 and Qt 6 target DLLs use the same patching engine.**
+Requires CMake 3.21+, C++17, and Qt 6.5+ with Core, Gui, Network, Qml, Quick, QuickControls2, Svg, Multimedia, WebEngineQuick and WebChannel. Standard 4.0.1 Windows packaging uses Qt 6.8.3 and deploys the matching Chromium runtime. **Qt 6 builds the customizer UI; it does not limit FPS patching to Qt 6 installations. Qt 5 and Qt 6 target DLLs use the same patching engine.**
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -1195,13 +1196,14 @@ Compatibility is version-adaptive, not a guarantee for every past/future build: 
 
 ### Frontend build options
 
-The QML frontend is the default (`BSI_CHROMIUM_UI=OFF`). To build the optional legacy HTML frontend, explicitly enable `BSI_CHROMIUM_UI=ON`. Install
-Qt WebEngine, WebChannel, Positioning, SerialPort (Positioning plugin dependency)
-and Multimedia development modules when
-building it locally. Auth0 login and the C++ engines are shared across both frontends.
-The standard portable/installer workflows include the complete runtime.
-`--web-ui` selects the legacy frontend when compiled in; `--native-ui` forces QML; `BSI_CHROMIUM_UI=OFF` is an
-native-only build (the standard distribution default). See [UI/engine mapping](docs/UNIFIED-UI.md)
+Qt WebEngine / Chromium is the default frontend (`BSI_CHROMIUM_UI=ON`). Local
+builds need the matching Qt WebEngineQuick and WebChannel modules, plus
+Positioning, SerialPort and Multimedia. Chromium runs inside the Qt Quick
+application; this is not a system-browser or localhost-server UI. The standard
+portable release deploys the matching Chromium helpers, locales, resources and
+license notices. Use `--native-ui` to launch the QML recovery shell, or set
+`BSI_CHROMIUM_UI=OFF` for a native-only developer build. Both frontends share
+the same Auth0 gate and C++ engines. See [UI/engine mapping](docs/UNIFIED-UI.md)
 and [deployment requirements and verification](docs/CHROMIUM-UI.md).
 
 ### Quiet control-center redesign and startup behavior

@@ -262,8 +262,8 @@ Item {
                         rowSpacing: 8
                         columnSpacing: 8
                         Repeater {
-                            model: ["#6ce6d0", "#b7a1ff", "#78afff", "#f0a3c8",
-                                    "#e8bd7b", "#fa9a9a", "#23e3ff", "#4dffd9"]
+                            model: ["#4FA393", "#457E93", "#687DCC", "#8C6AB5",
+                                    "#C27C68", "#C09B57", "#55916B", "#B5646F"]
                             delegate: Rectangle {
                                 required property string modelData
                                 Layout.fillWidth: true

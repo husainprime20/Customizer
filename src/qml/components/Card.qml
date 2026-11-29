@@ -24,7 +24,7 @@ Rectangle {
             // non-visual children (Timer, Connections, ...) have no implicit
             // size; feeding undefined to Math.max would poison it with NaN
             if (c > 0)
-                h = c;
+                h = Math.max(h, c);
         }
         return h + pad * 2;
     }
@@ -33,13 +33,13 @@ Rectangle {
         for (let i = 0; i < inner.children.length; ++i) {
             const c = inner.children[i].implicitWidth;
             if (c > 0)
-                w = c;
+                w = Math.max(w, c);
         }
         return w + pad * 2;
     }
 
     color: "transparent"
-    radius: 18
+    radius: 20
     border.width: 0
 
     // Deep skeuomorphic drop shadow beneath the raised panel.
@@ -75,11 +75,28 @@ Rectangle {
         // Subtle glass sheen across the upper bevel.
         Rectangle {
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-            height: Math.min(72, parent.height * 0.45)
+            height: Math.min(84, parent.height * 0.52)
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Theme.glassSheen }
                 GradientStop { position: 1.0; color: "transparent" }
             }
+        }
+        // Soft liquid reflection that brightens on hover without repainting
+        // or blurring the whole page behind every card.
+        Rectangle {
+            width: Math.max(48, parent.width * 0.34)
+            height: Math.max(70, parent.height * 1.7)
+            x: parent.width * 0.22
+            y: -parent.height * 0.34
+            rotation: -22
+            opacity: glassHover.hovered ? 0.22 : 0.10
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 0.5; color: Theme.glassHighlight }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+            Behavior on opacity { NumberAnimation { duration: Theme.motionDuration } }
         }
         // Crisp skeuomorphic top specular edge highlight.
         Rectangle {
@@ -103,7 +120,9 @@ Rectangle {
         id: inner
         x: card.pad
         y: card.pad
-        width: card.width - card.pad * 2
-        height: card.height - card.pad * 2
+        width: Math.max(0, card.width - card.pad * 2)
+        height: Math.max(0, card.height - card.pad * 2)
     }
+
+    HoverHandler { id: glassHover }
 }

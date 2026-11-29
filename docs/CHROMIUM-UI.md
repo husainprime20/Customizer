@@ -169,9 +169,17 @@ sign-in against a tenant.
 
 ## Reference UI refresh
 
-The workspace follows the supplied `gemini-code-1793470243134.html`: mint glass
-background and orbs, line-icon rail, compact navigation, target switcher,
-two-by-two dashboard, status sidebar, and recent activity. Manrope and Plus
+The supplied `gemini-code-1793470243134.html` remains a structural reference for
+the compact rail, target switcher, two-by-two dashboard, status sidebar and
+recent activity. The shared native/Chromium styling uses Aegean Slate: blue-slate
+surfaces, a restrained sea-glass accent and warm mineral light surfaces. Chromium
+uses backdrop blur; native QML uses translucent layers, bevels and specular
+highlights without adding a per-card blur pass.
+
+Navigation, dashboard tiles and settings tabs use the Glass family from Nucleo's
+official `nucleo-glass@1.4.1` package, bundled as local SVGs for offline use.
+Asset provenance, the recolored gradient palette and Nucleo's license link are
+recorded in [the icon subset notice](../src/web/nucleo-glass/README.md). Manrope and Plus
 Jakarta Sans are bundled locally with their OFL licenses; no Google Fonts/CDN
 requests are needed. The original prototype's Python bridge, simulated state,
 and remote dependencies are not used.

@@ -14,11 +14,16 @@ ThemeManager::ThemeManager(QObject *parent)
     if (m_theme < Dark || m_theme > System)
         m_theme = Dark;
 
+    constexpr auto defaultAccent = "#4fa393";
     m_accent = QColor(s.value(QStringLiteral("appearance/accent"),
-                              QStringLiteral("#7c5cff")).toString());
-    // Migrate the former stock mint, while preserving intentional custom accents.
-    if (!m_accent.isValid() || m_accent == QColor(QStringLiteral("#9ce9c1")))
-        m_accent = QColor(QStringLiteral("#7c5cff"));
+                              QString::fromLatin1(defaultAccent)).toString());
+    // Migrate former stock accents to Aegean Slate while preserving custom
+    // values selected by the user in Appearance settings.
+    if (!m_accent.isValid()
+        || m_accent == QColor(QStringLiteral("#9ce9c1"))
+        || m_accent == QColor(QStringLiteral("#7c5cff"))
+        || m_accent == QColor(QStringLiteral("#ff6b35")))
+        m_accent = QColor(QString::fromLatin1(defaultAccent));
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     // In "System" mode, follow live OS dark/light switches.

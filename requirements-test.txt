@@ -1,0 +1,7 @@
+# Python-only tooling for the native Qt 6/Qt 5 regression suites and static audits.
+# System libraries and the Qt C++ SDK are installed separately (see docs/DEVELOPMENT.md).
+PySide6==6.8.3
+PyQt5==5.15.11
+cmake==3.31.6
+pefile==2024.8.26
+capstone==5.0.6

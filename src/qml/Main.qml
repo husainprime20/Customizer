@@ -86,16 +86,17 @@ ApplicationWindow {
         { label: qsTr("Integrity & safety"), section: qsTr("PATCHER"), icon: Icons.integrity },
         { label: qsTr("Boot experience"), section: qsTr("PATCHER"), icon: Icons.boot },
         { label: qsTr("Player interface"), section: qsTr("PATCHER"), icon: Icons.extras },
-        { label: qsTr("Discord presence"), section: qsTr("PATCHER"), icon: Icons.discord },
-        { label: qsTr("Animated presence"), section: qsTr("PATCHER"), icon: Icons.discord },
-        { label: qsTr("Patch workspace"), section: qsTr("PATCHER"), icon: Icons.extras },
+        { label: qsTr("Discord presence"), section: qsTr("PATCHER"), icon: Icons.presence },
+        { label: qsTr("Animated presence"), section: qsTr("PATCHER"), icon: Icons.animated },
+        { label: qsTr("Patch workspace"), section: qsTr("PATCHER"), icon: Icons.workspace },
         { label: qsTr("Debloat & disk manager"), section: qsTr("PATCHER"), icon: Icons.debloat },
-        { label: qsTr("Backups"), section: qsTr("RECOVERY"), icon: Icons.integrity },
-        { label: qsTr("Add-ons"), section: qsTr("COLLECTION"), icon: Icons.theme },
-        { label: qsTr("DLL patcher"), section: qsTr("PATCHER"), icon: Icons.extras }
+        { label: qsTr("Backups"), section: qsTr("RECOVERY"), icon: Icons.backup },
+        { label: qsTr("Add-ons"), section: qsTr("COLLECTION"), icon: Icons.addons },
+        { label: qsTr("DLL patcher"), section: qsTr("PATCHER"), icon: Icons.patcher }
     ]
     readonly property var pageNames: featurePages.map(p => p.label)
     property alias currentPage: pages.currentIndex
+    readonly property var activePageInfo: featurePages[currentPage] || featurePages[0]
     function navigatePage(index) {
         if (Number.isInteger(index) && index >= 0 && index < featurePages.length)
             pages.currentIndex = index;
@@ -123,12 +124,12 @@ ApplicationWindow {
                 Repeater {
                     model: [
                         {label:"HOME",icon:Icons.dashboard,route:0,children:[]},
-                        {label:"PATCHER",icon:Icons.theme,route:1,children:[1,2,3,4,5,6,13]},
-                        {label:"PRESENCE",icon:Icons.discord,route:7,children:[7,8]},
+                        {label:"PATCHER",icon:Icons.patcher,route:1,children:[1,2,3,4,5,6,13]},
+                        {label:"PRESENCE",icon:Icons.presence,route:7,children:[7,8]},
                         {label:"APP",icon:Icons.settings,route:-1,children:[]},
-                        {label:"TOOLS",icon:Icons.debloat,route:9,children:[9,10]},
-                        {label:"RECOVERY",icon:Icons.integrity,route:11,children:[]},
-                        {label:"COLLECTION",icon:Icons.images,route:12,children:[]}
+                        {label:"TOOLS",icon:Icons.workspace,route:9,children:[9,10]},
+                        {label:"RECOVERY",icon:Icons.backup,route:11,children:[]},
+                        {label:"COLLECTION",icon:Icons.addons,route:12,children:[]}
                     ]
                     delegate: Column {
                         id: navGroup
@@ -150,7 +151,21 @@ ApplicationWindow {
                                 Rectangle { visible: navGroup.selected; x: 0; width: 3; height: 18; radius: 1.5; anchors.verticalCenter: parent.verticalCenter; color: Theme.accent }
                             }
                             contentItem: Item {
-                                Image { x: 26; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; source: Icons.icon(navGroup.modelData.icon,navGroup.selected ? Theme.text : Theme.tertiary); sourceSize: Qt.size(16,16) }
+                                Rectangle {
+                                    x: 20; anchors.verticalCenter: parent.verticalCenter
+                                    width: 28; height: 28; radius: 9
+                                    color: navGroup.selected ? Theme.accentSoft
+                                           : navButton.hovered ? Theme.glassRaised : Theme.glassSurface
+                                    border.width: 1
+                                    border.color: navGroup.selected ? Theme.borderStrong
+                                                 : navButton.hovered ? Theme.hoverBorder : Theme.border
+                                    Rectangle {
+                                        anchors.left: parent.left; anchors.right: parent.right
+                                        anchors.leftMargin: 6; anchors.rightMargin: 6; anchors.top: parent.top
+                                        height: 1; color: Theme.glassEdgeTop; opacity: navGroup.selected || navButton.hovered ? 0.9 : 0.55
+                                    }
+                                }
+                                Image { x: 24; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: Icons.icon(navGroup.modelData.icon,navGroup.selected ? Theme.accentText : Theme.tertiary); sourceSize: Qt.size(20,20) }
                                 MicroLabel { x: 54; anchors.verticalCenter: parent.verticalCenter; text: navGroup.modelData.label; color: navGroup.selected ? Theme.text : Theme.textDim; font.pixelSize: 10 }
                                 Rectangle { visible: navGroup.modelData.route===11; width: 4; height: 4; radius: 2; x: 158; anchors.verticalCenter: parent.verticalCenter; color: Theme.accent }
                                 Text { visible: navGroup.modelData.route===12 || navGroup.modelData.children.length>0; anchors.right: parent.right; anchors.rightMargin: 19; anchors.verticalCenter: parent.verticalCenter; text: navGroup.selected || navGroup.expanded ? "⌄" : "›"; color: Theme.tertiary; font.pixelSize: 12 }
@@ -210,23 +225,39 @@ ApplicationWindow {
         id: topbar
         anchors.left: rail.right; anchors.right: parent.right; anchors.top: parent.top
         anchors.leftMargin: 32; anchors.rightMargin: 32; height: 104; visible: auth.authorized
+        Rectangle {
+            anchors.fill: parent
+            anchors.leftMargin: -14; anchors.rightMargin: -14
+            anchors.topMargin: 19; anchors.bottomMargin: 20
+            radius: 19; z: -1
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.glassRaised }
+                GradientStop { position: 1.0; color: Theme.glassSurface }
+            }
+            border.width: 1; border.color: Theme.border
+            Rectangle {
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.leftMargin: 18; anchors.rightMargin: 18; anchors.top: parent.top
+                height: 1; color: Theme.glassEdgeTop
+            }
+        }
         MouseArea { anchors.fill: parent; onPressed: window.startSystemMove(); onDoubleClicked: window.visibility===Window.Maximized ? window.showNormal() : window.showMaximized() }
         RowLayout {
             anchors.fill: parent; spacing: 12
             Rectangle {
-                Layout.preferredWidth: 36; Layout.preferredHeight: 32; radius: 9
+                Layout.preferredWidth: 40; Layout.preferredHeight: 34; radius: 10
                 gradient: Gradient {
-                    GradientStop { position: 0.0; color: Theme.bevelTop }
-                    GradientStop { position: 1.0; color: Theme.bevelBottom }
+                    GradientStop { position: 0.0; color: Theme.accentBright }
+                    GradientStop { position: 1.0; color: Theme.accentDeep }
                 }
-                border.color: Theme.borderStrong
-                Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 4; anchors.topMargin: 1; height: 1; color: Theme.glassEdgeTop }
-                MicroLabel { anchors.centerIn: parent; text: "BSI"; color: Theme.accentText; font.pixelSize: 9; font.letterSpacing: .6 }
+                border.color: Qt.alpha(Theme.highlight, 0.7)
+                Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 5; anchors.topMargin: 1; height: 1; color: Qt.alpha("#ffffff", 0.64) }
+                MicroLabel { anchors.centerIn: parent; text: "BSI"; color: Theme.primaryText; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: .6 }
             }
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 5
-                Text { text: qsTr("BSI Customizer"); color: Theme.text; font.family: Theme.headingFont; font.pixelSize: 17; font.weight: Font.DemiBold; font.letterSpacing: -.4 }
-                Text { text: qsTr("Your player, thoughtfully customized"); color: Theme.tertiary; font.pixelSize: 11 }
+                MicroLabel { text: qsTr("BSI CUSTOMIZER  /  %1").arg(window.activePageInfo.section); color: Theme.tertiary; font.pixelSize: 8; font.letterSpacing: 1.1 }
+                Text { text: window.activePageInfo.label; color: Theme.text; font.family: Theme.headingFont; font.pixelSize: 17; font.weight: Font.DemiBold; font.letterSpacing: -.4; elide: Text.ElideRight }
             }
             Rectangle {
                 Layout.preferredWidth: 82; Layout.preferredHeight: 28; radius: 14
@@ -241,7 +272,7 @@ ApplicationWindow {
                 }
             }
             CircleButton { text: qsTr("Preview collection"); onClicked: { window.navigatePage(12); collectionPage.preview(); } }
-            CircleButton { text: qsTr("Close window"); glyph: "<path d='m7 7 10 10M7 17 17 7'/>"; onClicked: window.close() }
+            WinControls { appWindow: window; barHeight: 32 }
         }
     }
     Menu {

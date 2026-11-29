@@ -1,82 +1,120 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Window
 import BSICustomizer
+import "../Icons.js" as Icons
 
-// ---------------------------------------------------------------------------
-// WinControls — the frameless window's control box (minimize / maximize /
-// close), drawn exactly like Premium-Optimizer's .win-controls: Segoe glyph
-// buttons on a transparent strip, hover glow, red close.
-// ---------------------------------------------------------------------------
+// Shared, keyboard-accessible chrome for the frameless sign-in and studio windows.
 Row {
     id: controls
 
-    // The ApplicationWindow being controlled (set by the instantiator).
     property var appWindow
-    // 48 matches the topbar height; the gate's window row uses the same value.
     property int barHeight: 48
+    readonly property bool maximized: appWindow && appWindow.visibility === Window.Maximized
 
-    spacing: 0
+    spacing: barHeight >= 44 ? 0 : 4
+    implicitWidth: childrenRect.width
+    implicitHeight: barHeight
 
-    function glyphMinimize() { return "\uE921" }  // ChromeMinimize
-    function glyphMaximize() {
-        return appWindow && appWindow.visibility === Window.Maximized ? "\uE923" // ChromeRestore
-                                                                    : "\uE922" // ChromeMaximize
-    }
-    function glyphClose() { return "\uE8BB" }     // ChromeClose
-
-    component WinButton: Rectangle {
-        id: btn
-        property string glyph: ""
-        property bool closeButton: false
-        property var windowRef: null
-        signal activated()
-
-        width: 46
-        height: controls.barHeight
-        color: area.containsMouse ? (closeButton ? "#c42b1c" : Theme.hoverFill)
-                                  : "transparent"
-
-        radius: 8
-        Behavior on color { ColorAnimation { duration: Theme.motionDuration } }
-
-        Text {
-            anchors.centerIn: parent
-            text: btn.glyph
-            color: area.containsMouse ? "#ffffff" : Theme.soft
-            font.family: "Segoe MDL2 Assets"
-            font.pixelSize: 10
-        }
-
-        MouseArea {
-            id: area
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: btn.activated()
-        }
-    }
-
-    WinButton {
-        glyph: controls.glyphMinimize()
-        windowRef: controls.appWindow
-        onActivated: if (controls.appWindow) controls.appWindow.showMinimized()
-    }
-    WinButton {
-        glyph: controls.glyphMaximize()
-        windowRef: controls.appWindow
-        onActivated: {
-            if (!controls.appWindow)
-                return;
-            if (controls.appWindow.visibility === Window.Maximized)
-                controls.appWindow.showNormal();
+    function activate(operation) {
+        if (!appWindow)
+            return;
+        if (operation === "minimize") {
+            appWindow.showMinimized();
+        } else if (operation === "maximize") {
+            if (maximized)
+                appWindow.showNormal();
             else
-                controls.appWindow.showMaximized();
+                appWindow.showMaximized();
+        } else if (operation === "close") {
+            appWindow.close();
         }
     }
-    WinButton {
-        glyph: controls.glyphClose()
+
+    component WindowButton: AbstractButton {
+        id: button
+        property string label: ""
+        property string glyph: ""
+        property string operation: ""
+        property bool closeButton: false
+
+        implicitWidth: controls.barHeight >= 44 ? 46 : 34
+        implicitHeight: controls.barHeight
+        padding: 0
+        enabled: !!controls.appWindow
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        ToolTip.visible: hovered
+        ToolTip.text: label
+
+        background: Rectangle {
+            radius: 9
+            gradient: Gradient {
+                GradientStop {
+                    position: 0.0
+                    color: button.closeButton && (button.hovered || button.down)
+                           ? (Theme.dark ? "#a63949" : "#b93849")
+                           : button.down ? Theme.troughTop
+                           : button.hovered ? Theme.glassRaised : Theme.glassSurface
+                }
+                GradientStop {
+                    position: 1.0
+                    color: button.closeButton && (button.hovered || button.down)
+                           ? (Theme.dark ? "#852b3a" : "#9e2f40")
+                           : button.down ? Theme.troughBottom
+                           : button.hovered ? Theme.bevelBottom : "transparent"
+                }
+            }
+            border.width: button.activeFocus ? 1 : (button.hovered ? 1 : 0)
+            border.color: button.closeButton && (button.hovered || button.down)
+                          ? "transparent"
+                          : button.activeFocus ? Theme.accent : Theme.hoverBorder
+            Behavior on border.color { ColorAnimation { duration: Theme.motionDuration } }
+
+            Rectangle {
+                visible: button.hovered && !button.closeButton && !button.down
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.top: parent.top
+                anchors.topMargin: 1
+                height: 1
+                color: Theme.glassEdgeTop
+            }
+        }
+
+        contentItem: Image {
+            anchors.centerIn: parent
+            width: 16
+            height: 16
+            sourceSize: Qt.size(16, 16)
+            fillMode: Image.PreserveAspectFit
+            source: Icons.icon(button.glyph,
+                               button.closeButton && (button.hovered || button.down)
+                               ? "#ffffff"
+                               : (button.activeFocus || button.hovered ? Theme.accentText : Theme.textDim))
+        }
+
+        onClicked: controls.activate(operation)
+    }
+
+    WindowButton {
+        label: qsTr("Minimize")
+        operation: "minimize"
+        glyph: "<path d='M5 12h14'/>"
+    }
+    WindowButton {
+        label: controls.maximized ? qsTr("Restore down") : qsTr("Maximize")
+        operation: "maximize"
+        glyph: controls.maximized
+                ? "<rect x='8' y='8' width='11' height='11' rx='1'/><path d='M16 8V6a1 1 0 0 0-1-1H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h2'/>"
+                : "<rect x='5' y='5' width='14' height='14' rx='1'/>"
+    }
+    WindowButton {
+        label: qsTr("Close window")
+        operation: "close"
         closeButton: true
-        windowRef: controls.appWindow
-        onActivated: if (controls.appWindow) controls.appWindow.close()
+        glyph: "<path d='m7 7 10 10M17 7 7 17'/>"
     }
 }

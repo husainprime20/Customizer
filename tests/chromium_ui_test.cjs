@@ -12,8 +12,9 @@ const { chromium } = require(process.env.BSI_PLAYWRIGHT || 'playwright');
 const root = path.resolve(__dirname, '../src/web');
 const server = http.createServer((req, res) => {
   const name = new URL(req.url, 'http://test').pathname.slice(1) || 'index.html';
-  if (!['index.html', 'styles.css', 'transport.js', 'editors.js', 'maintenance.js', 'resource-search.js', 'effects.js', 'addons.js', 'app.js', 'icon.png', 'fonts/NotoSansMath-Regular.ttf', 'fonts/manrope-latin.woff2', 'fonts/plus-jakarta-sans-latin.woff2'].includes(name)) { res.writeHead(404).end(); return; }
-  res.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : name.endsWith('.ttf') ? 'font/ttf' : name.endsWith('.woff2') ? 'font/woff2' : name.endsWith('.png') ? 'image/png' : 'text/html');
+  const localIcon = /^nucleo-glass\/[a-z0-9-]+\.svg$/.test(name);
+  if (!localIcon && !['index.html', 'styles.css', 'transport.js', 'editors.js', 'maintenance.js', 'resource-search.js', 'effects.js', 'addons.js', 'app.js', 'icon.png', 'fonts/NotoSansMath-Regular.ttf', 'fonts/manrope-latin.woff2', 'fonts/plus-jakarta-sans-latin.woff2'].includes(name)) { res.writeHead(404).end(); return; }
+  res.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : name.endsWith('.ttf') ? 'font/ttf' : name.endsWith('.woff2') ? 'font/woff2' : name.endsWith('.png') ? 'image/png' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/html');
   res.end(fs.readFileSync(path.join(root, name)));
 });
 (async () => {
@@ -30,9 +31,12 @@ const server = http.createServer((req, res) => {
     await offline.locator('#preview-button').waitFor({ state: 'visible' });
     await offline.locator('#preview-button').click();
     assert.equal(await offline.locator('#spine .nav-label').first().evaluate(el => getComputedStyle(el).opacity), '1', 'Sidebar labels are always visible');
+    const sidebarWidth = await offline.locator('.spine').evaluate(el => el.getBoundingClientRect().width);
+    assert.ok(sidebarWidth > 200, 'The professional navigation rail stays wide enough to read');
     await offline.locator('#spine [data-page="0"]').hover();
     await offline.waitForFunction(() => getComputedStyle(document.querySelector('#spine .nav-label')).opacity === '1');
-    assert.ok(await offline.locator('.spine').evaluate(el => el.getBoundingClientRect().width > 200), 'Sustained hover expands the sidebar');
+    assert.equal(await offline.locator('.spine').evaluate(el => el.getBoundingClientRect().width), sidebarWidth, 'The labelled vertical rail does not collapse or jump on hover');
+    assert.equal(await offline.locator('#page-label').innerText(), 'Overview', 'The app chrome identifies the selected page');
     await offline.locator('.hero-main').hover();
     for (let i = 0; i < 15; ++i) {
       await offline.locator(`#spine [data-page="${i}"]`).evaluate(el => el.click());
@@ -50,7 +54,9 @@ const server = http.createServer((req, res) => {
     await offline.locator('#spine [data-page="0"]').evaluate(el => el.click());
     if (process.env.BSI_WEB_SCREENSHOT) await offline.screenshot({ path: process.env.BSI_WEB_SCREENSHOT });
     assert.equal(await offline.locator('#main > .matrix > .tile').count(), 4, 'Reference dashboard remains an uncluttered 2x2 matrix');
-    assert.equal(await offline.locator('#spine .icon svg').count(), 15, 'Sidebar retains page glyphs');
+    assert.equal(await offline.locator('#spine .icon img').count(), 15, 'Sidebar uses one local Nucleo Glass asset per destination');
+    assert.equal(await offline.locator('#spine .icon img').evaluateAll(icons => icons.every(icon => icon.complete && icon.naturalWidth === 24)), true, 'All Nucleo Glass SVG resources load locally');
+    assert.equal(await offline.locator('.settings-tab-icon img').count(), 3, 'Settings tabs share the same Nucleo Glass icon family');
     assert.equal(await offline.locator('#spine .nav-label').count(), 15, 'Every destination is labeled');
     assert.equal(await offline.locator('#spine .nav-group').count(), 7, 'Navigation destinations are grouped');
     assert.equal(await offline.locator('#cmd').count(), 0, 'Duplicate quick navigation is removed');

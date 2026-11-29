@@ -49,8 +49,16 @@ Item {
                 GradientStop { position: 0.0; color: tile.hovered ? Theme.bevelTop : Theme.glassRaised }
                 GradientStop { position: 1.0; color: tile.hovered ? Theme.bevelBottom : Theme.glassSurface }
             }
-            border.color: tile.activeFocus || tile.hovered ? Theme.accent : Theme.borderStrong
+            border.color: tile.primary || tile.activeFocus || tile.hovered
+                          ? (tile.hovered ? Theme.highlight : Theme.accent)
+                          : Theme.borderStrong
             Behavior on border.color { ColorAnimation { duration: Theme.motionDuration } }
+            Rectangle {
+                visible: tile.primary
+                anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+                anchors.leftMargin: 1; anchors.topMargin: 20; anchors.bottomMargin: 20
+                width: 3; radius: 2; color: Theme.accent
+            }
             Rectangle {
                 anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
                 anchors.leftMargin: 12; anchors.rightMargin: 12; anchors.topMargin: 1
@@ -63,8 +71,8 @@ Item {
             }
         }
         contentItem: Item {
-            Image { x: 20; y: 20; width: 22; height: 22; source: Icons.icon(tile.iconPath, Theme.textDim) }
-            Text { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 20; text: tile.number; color: Theme.tertiary; font.pixelSize: 10 }
+            Image { x: 20; y: 20; width: 22; height: 22; source: Icons.icon(tile.iconPath, tile.primary ? Theme.accent : Theme.textDim) }
+            Text { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 20; text: tile.number; color: tile.primary ? Theme.accentText : Theme.tertiary; font.pixelSize: 10; font.weight: tile.primary ? Font.Bold : Font.Normal }
             ColumnLayout {
                 anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                 anchors.margins: 20; spacing: 9
@@ -93,13 +101,35 @@ Item {
                 }
                 border.color: Theme.borderStrong
                 Rectangle {
+                    anchors.left: parent.left; anchors.leftMargin: 1
+                    anchors.top: parent.top; anchors.bottom: parent.bottom
+                    anchors.topMargin: 20; anchors.bottomMargin: 20
+                    width: 3; radius: 2
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Theme.highlight }
+                        GradientStop { position: 1.0; color: Theme.accentAlt }
+                    }
+                }
+                Rectangle {
                     anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
                     anchors.leftMargin: 12; anchors.rightMargin: 12; anchors.topMargin: 1
                     height: 1; color: Theme.glassEdgeTop
                 }
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 24; spacing: 10
-                    Text { text: qsTr("CONTROL CENTER / DASHBOARD"); color: Theme.textDim; font.pixelSize: 10; font.letterSpacing: 2 }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { Layout.fillWidth: true; text: qsTr("CONTROL CENTER / DASHBOARD"); color: Theme.textDim; font.pixelSize: 10; font.letterSpacing: 2 }
+                        Rectangle {
+                            Layout.preferredWidth: 108; Layout.preferredHeight: 24; radius: 12
+                            color: Theme.accentSoft; border.color: Theme.borderStrong
+                            Row {
+                                anchors.centerIn: parent; spacing: 6
+                                Rectangle { width: 6; height: 6; radius: 3; color: Theme.highlight; anchors.verticalCenter: parent.verticalCenter }
+                                Text { text: qsTr("READY STATE"); color: Theme.accentText; font.pixelSize: 8; font.weight: Font.Bold; font.letterSpacing: 0.8 }
+                            }
+                        }
+                    }
                     Text { Layout.fillWidth: true; text: qsTr("Customize your emulator."); color: Theme.text; font.family: Theme.headingFont; font.pixelSize: 30; font.weight: Font.Bold; elide: Text.ElideRight }
                     Text { Layout.fillWidth: true; text: qsTr("Precision tools for themes, removals and advanced BlueStacks tweaks."); color: Theme.textDim; font.pixelSize: 12; wrapMode: Text.Wrap }
                     Rectangle { width: 130; height: 1; color: Theme.neonSoft }

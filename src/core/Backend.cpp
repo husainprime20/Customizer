@@ -37,6 +37,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStringList>
 #include <QThread>
 
@@ -115,7 +116,8 @@ void Backend::copyPatchState(const Backend &source)
     m_installs = source.m_installs;
 }
 
-QVariantMap Backend::runBackground(const std::function<QVariantMap(Backend &)> &operation)
+QVariantMap Backend::runBackground(const std::function<QVariantMap(Backend &)> &operation,
+                                   bool notifyWorkspaceChanged)
 {
     if (actionsLocked()) return lockedMap();
     auto *settings = new SettingsManager(nullptr, false);
@@ -174,7 +176,8 @@ QVariantMap Backend::runBackground(const std::function<QVariantMap(Backend &)> &
     const bool profileUpdated = m_customizationProfile != worker->m_customizationProfile;
     copyPatchState(*worker);
     if (profileUpdated) emit customizationProfileChanged();
-    emit workspaceChanged();
+    if (notifyWorkspaceChanged)
+        emit workspaceChanged();
     delete worker;
     delete job;
     emit themeChanged();
@@ -295,7 +298,11 @@ QVariantList Backend::detectInstalls()
 {
     if (actionsLocked()) return {};
     if (!m_backgroundWorker)
-        return runBackground([](Backend &worker) { return QVariantMap{{QStringLiteral("rows"), worker.detectInstalls()}}; }).value(QStringLiteral("rows")).toList();
+        // Installation discovery does not modify the target or queued batch.
+        return runBackground(
+                   [](Backend &worker) { return QVariantMap{{QStringLiteral("rows"), worker.detectInstalls()}}; },
+                   false)
+            .value(QStringLiteral("rows")).toList();
     m_installs = BsDetector::findBlueStacks();
     emit installsChanged();
     if (m_installs.isEmpty())
@@ -333,6 +340,11 @@ void Backend::useInstall(int index)
 QVariantList Backend::detectInstances()
 {
     if (actionsLocked()) return {};
+    if (!m_backgroundWorker)
+        // Instance discovery is read-only; leave reviewed batch plans intact.
+        return runBackground([](Backend &worker) {
+            return QVariantMap{{QStringLiteral("rows"), worker.detectInstances()}};
+        }, false).value(QStringLiteral("rows")).toList();
     const QVariantList list = ExtrasPatcher::detectInstances(m_settings->confPath());
     if (list.isEmpty())
         doLog(QStringLiteral("No instances found in %1")
@@ -2316,15 +2328,81 @@ QVariantMap Backend::clearSettingsPanelAsset(const QString &kind, const QString 
 QVariantMap Backend::restoreBackup(const QString &path)
 {
     if (actionsLocked()) return lockedMap();
-    if (!m_backgroundWorker)
-        return runBackground([=](Backend &worker) { return worker.restoreBackup(path); });
+    if (!m_backgroundWorker) {
+        const QVariantMap response = runBackground(
+            [=](Backend &worker) { return worker.restoreBackup(path); }, false);
+        if (response.value(QStringLiteral("ok")).toBool())
+            invalidatePlayerAnalysis();
+        return response;
+    }
+    if (path.trimmed().isEmpty())
+        return result(false, QStringLiteral("Select the target file before restoring its backup."),
+                      QStringLiteral("red"));
+
+    const QFileInfo targetInfo(path);
+    if (!targetInfo.isFile() || targetInfo.isSymLink() || targetInfo.canonicalFilePath().isEmpty())
+        return result(false, QStringLiteral("The selected target is not an existing regular file; nothing was changed."),
+                      QStringLiteral("red"));
+
     const QString bak = path + QStringLiteral(".bak");
-    if (!QFileInfo::exists(bak))
-        return result(false, QStringLiteral("No backup found."), QStringLiteral("red"));
-    QFile::remove(path);
-    if (!QFile::copy(bak, path))
-        return result(false, QStringLiteral("Restore failed."), QStringLiteral("red"));
-    return result(true, QStringLiteral("Restored from backup."), QStringLiteral("green"));
+    const QFileInfo backupInfo(bak);
+    if (!backupInfo.isFile() || backupInfo.isSymLink())
+        return result(false, QStringLiteral("No regular backup file was found beside the selected target."),
+                      QStringLiteral("red"));
+
+    QFile backup(bak);
+    if (!backup.open(QIODevice::ReadOnly))
+        return result(false, QStringLiteral("The backup could not be opened: %1").arg(backup.errorString()),
+                      QStringLiteral("red"));
+    const qint64 size = backup.size();
+    if (size <= 0)
+        return result(false, QStringLiteral("The backup is empty; the selected file was left untouched."),
+                      QStringLiteral("red"));
+
+    // Never remove the current target before we know the saved copy is
+    // readable and a complete replacement can be committed. QSaveFile keeps
+    // the old file intact if opening, streaming, or the final atomic replace
+    // fails (including the common case where BlueStacks still has it open).
+    QSaveFile restored(path);
+    restored.setDirectWriteFallback(false);
+    if (!restored.open(QIODevice::WriteOnly))
+        return result(false, QStringLiteral("Could not prepare the restore: %1. The current file was left untouched.")
+                                  .arg(restored.errorString()),
+                      QStringLiteral("red"));
+
+    qint64 remaining = size;
+    while (remaining > 0) {
+        const qint64 requested = qMin<qint64>(remaining, 1024 * 1024);
+        QByteArray chunk;
+        chunk.reserve(static_cast<qsizetype>(requested));
+        while (chunk.size() < requested) {
+            const QByteArray part = backup.read(requested - chunk.size());
+            if (part.isEmpty())
+                break;
+            chunk.append(part);
+        }
+        if (chunk.size() != requested) {
+            restored.cancelWriting();
+            return result(false, QStringLiteral("The backup could not be read completely: %1. The current file was left untouched.")
+                                      .arg(backup.errorString()),
+                          QStringLiteral("red"));
+        }
+        if (restored.write(chunk) != chunk.size()) {
+            const QString error = restored.errorString();
+            restored.cancelWriting();
+            return result(false, QStringLiteral("The restore could not be written completely: %1. The current file was left untouched.")
+                                      .arg(error),
+                          QStringLiteral("red"));
+        }
+        remaining -= chunk.size();
+    }
+    if (!restored.commit())
+        return result(false, QStringLiteral("The restore could not be committed: %1. The current file was left untouched.")
+                                  .arg(restored.errorString()),
+                      QStringLiteral("red"));
+    QtResources::clearPlayerQmlCache(path);
+    return result(true, QStringLiteral("Restored from backup with an atomic replacement."),
+                  QStringLiteral("green"));
 }
 
 QVariantMap Backend::rpcidFind(const QString &path, bool noNetwork)
@@ -2420,7 +2498,12 @@ QVariantList Backend::removalNames() const
 QVariantMap Backend::workspace(const QString &action, const QVariantMap &options)
 {
     if (actionsLocked()) return lockedMap();
-    if (!m_backgroundWorker) return runBackground([=](Backend &w) { return w.workspace(action, options); });
+    if (!m_backgroundWorker) {
+        // Refreshing recovery metadata does not change the batch or target,
+        // and must not discard the user's already-reviewed dry-run plan.
+        return runBackground([=](Backend &w) { return w.workspace(action, options); },
+                             action != QLatin1String("history"));
+    }
     namespace W = CustomizationWorkspace;
     const QString path = m_settings->exePath();
     QVariantMap edits; for (auto it = m_edits.cbegin(); it != m_edits.cend(); ++it) edits[it.key()] = it.value();

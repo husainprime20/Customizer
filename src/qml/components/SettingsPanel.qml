@@ -41,7 +41,7 @@ Popup {
         NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.motionDuration }
     }
 
-    Overlay.modal: Rectangle { color: Qt.rgba(1 / 255, 5 / 255, 12 / 255, 0.72) }
+    Overlay.modal: Rectangle { color: Theme.dark ? Qt.rgba(4 / 255, 3 / 255, 3 / 255, 0.68) : Qt.rgba(34 / 255, 25 / 255, 22 / 255, 0.42) }
 
     background: Rectangle {
         radius: 20

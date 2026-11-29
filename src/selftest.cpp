@@ -297,6 +297,37 @@ int runSelfTest()
         check(!backend.busy() && transitions == 2, "failed patch clears busy state exactly once");
         backend.integrityPatch();
         check(!backend.busy() && transitions == 4, "another operation can run after failure");
+
+        const QString legacyTarget = tmp.filePath(QStringLiteral("legacy-restore.exe"));
+        const QString legacyBackup = legacyTarget + QStringLiteral(".bak");
+        const auto writeFile = [](const QString &path, const QByteArray &bytes) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                && file.write(bytes) == bytes.size();
+        };
+        const auto readFile = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+        };
+        const QString missingTarget = tmp.filePath(QStringLiteral("missing-legacy-target.exe"));
+        const QVariantMap missingRestore = backend.restoreBackup(missingTarget);
+        check(!missingRestore.value(QStringLiteral("ok")).toBool()
+                  && !QFileInfo::exists(missingTarget),
+              "legacy restore refuses a missing target instead of creating a new file");
+        check(writeFile(legacyTarget, QByteArray("patched"))
+                  && writeFile(legacyBackup, QByteArray("original")),
+              "prepare an isolated legacy backup/target pair");
+        const QVariantMap restored = backend.restoreBackup(legacyTarget);
+        check(restored.value(QStringLiteral("ok")).toBool()
+                  && readFile(legacyTarget) == QByteArray("original"),
+              "legacy backup restore atomically replaces the target with the saved bytes");
+        const QByteArray protectedBytes("current target must survive");
+        check(writeFile(legacyTarget, protectedBytes) && writeFile(legacyBackup, {}),
+              "prepare a deliberately empty backup");
+        const QVariantMap refusedRestore = backend.restoreBackup(legacyTarget);
+        check(!refusedRestore.value(QStringLiteral("ok")).toBool()
+                  && readFile(legacyTarget) == protectedBytes,
+              "an empty backup is rejected without deleting or truncating the current target");
     }
 
     // ------------------------------------------------------------------

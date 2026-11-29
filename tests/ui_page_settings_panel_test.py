@@ -158,6 +158,7 @@ QtObject {
     // Mirrors the real patcher's answers: normally ok, but a player patched by
     // an older run with a damaged snapshot is refused until its backup returns.
     property bool recoveryBlocked: false
+    property bool restoreBlocked: false
     function applySettingsPanelRebuild(enabled) {
         calls = calls.concat(["applySettingsPanelRebuild:" + enabled]);
         if (recoveryBlocked)
@@ -168,6 +169,8 @@ QtObject {
     }
     function restoreBackup(path) {
         calls = calls.concat(["restoreBackup:" + path]);
+        if (restoreBlocked)
+            return {ok: false, msg: "The backup could not be committed; the current file was left untouched."};
         recoveryBlocked = false;
         return {ok: true, msg: "Restored from backup."};
     }
@@ -389,6 +392,24 @@ Window {
     QTest.qWait(100)
     assert page.property("panelNeedsBackup"), "a blocked apply must surface the backup path"
     assert hint.property("visible"), "the backup hint must show when the snapshot is unusable"
+    backend.setProperty("restoreBlocked", True)
+    assert QMetaObject.invokeMethod(page, "restoreStockBackup")
+    QTest.qWait(50)
+    assert page.property("panelNeedsBackup") and hint.property("visible"), \
+        "a failed backup restore must keep the recovery hint visible"
+    assert backend.property("recoveryBlocked"), "failed restore must not clear the simulated damaged recovery state"
+    backend.setProperty("restoreBlocked", False)
+    assert QMetaObject.invokeMethod(page, "restoreStockBackup")
+    QTest.qWait(100)
+    assert not page.property("panelNeedsBackup") and not hint.property("visible"), \
+        "a successful backup restore must clear the recovery hint and refresh the UI"
+    assert not backend.property("recoveryBlocked"), "successful restore returns the mock to the stock state"
+
+    backend.setProperty("recoveryBlocked", True)
+    QMetaObject.invokeMethod(page, "applyPanel",
+                             __import__("PySide6.QtCore", fromlist=["Q_ARG"]).Q_ARG("QVariant", True))
+    QTest.qWait(80)
+    assert page.property("panelNeedsBackup") and hint.property("visible")
     backend.setProperty("recoveryBlocked", False)
     QMetaObject.invokeMethod(page, "applyPanel",
                              __import__("PySide6.QtCore", fromlist=["Q_ARG"]).Q_ARG("QVariant", True))
