@@ -13,7 +13,6 @@ Row {
     readonly property bool maximized: appWindow && appWindow.visibility === Window.Maximized
 
     spacing: barHeight >= 44 ? 0 : 4
-    implicitWidth: childrenRect.width
     height: barHeight
 
     function activate(operation) {
