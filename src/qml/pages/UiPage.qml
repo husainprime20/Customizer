@@ -451,6 +451,21 @@ Item {
         inspectionStale = false;
     }
 
+    function restoreStockBackup() {
+        if (backend.busy)
+            return;
+        if (!backend.exePath) {
+            page.notify(qsTr("Select HD-Player.exe before restoring its backup."));
+            return;
+        }
+        const response = backend.restoreBackup(backend.exePath);
+        page.notify(response && response.msg ? response.msg : qsTr("Backup restore finished."));
+        if (response && response.ok) {
+            page.panelNeedsBackup = false;
+            page.reloadAll();
+        }
+    }
+
     // Explicit inspection only: never re-read multi-MB EXEs on page entry.
 
     Connections {
@@ -548,7 +563,8 @@ Item {
                     ActionButton {
                         Layout.alignment: Qt.AlignTop
                         text: qsTr("Restore Backup")
-                        onClicked: backend.restoreBackup(backend.exePath)
+                        enabled: !backend.busy && backend.exePath.length > 0
+                        onClicked: legacyBackupRestoreDialog.open()
                     }
                 }
 
@@ -2304,12 +2320,8 @@ Item {
                             ActionButton {
                                 implicitHeight: 30
                                 text: qsTr("Restore Backup")
-                                enabled: !backend.busy
-                                onClicked: {
-                                    backend.restoreBackup(backend.exePath);
-                                    page.panelNeedsBackup = false;
-                                    page.refreshPanel();
-                                }
+                                enabled: !backend.busy && backend.exePath.length > 0
+                                onClicked: legacyBackupRestoreDialog.open()
                             }
                         }
 
@@ -2340,6 +2352,20 @@ Item {
         nameFilters: targetKind === "tab-icon" ? [qsTr("SVG image (*.svg)")]
                      : [qsTr("Image (*.svg *.png *.jpg *.jpeg *.webp)")]
         onAccepted: page.setPanelAsset(targetKind, targetId, backend.localFilePath(selectedFile))
+    }
+    Dialog {
+        id: legacyBackupRestoreDialog
+        objectName: "legacyBackupRestoreDialog"
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(500, page.width - 32)
+        title: qsTr("Restore the saved player backup?")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        contentItem: Label {
+            wrapMode: Text.Wrap
+            text: qsTr("This replaces the selected HD-Player.exe with the bytes saved beside it in the .bak file. Changes made after that backup will be lost. Close every BlueStacks window first. If the backup cannot be read or committed, the current file is left untouched.")
+        }
+        onAccepted: page.restoreStockBackup()
     }
     Dialog {
         id: appearanceApplyDialog

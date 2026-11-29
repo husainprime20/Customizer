@@ -436,8 +436,8 @@ int main(int argc, char *argv[])
     }
     Backend backend(&settings);
     SysInfo sysinfo;
-    // The Discord sign-in gate (Premium-Optimizer login system). Backend
-    // refuses its actions until auth verifies a sign-in; the login card in
+    // The Auth0 sign-in gate. Backend refuses its actions until AuthManager
+    // verifies a sign-in; the login card in
     // QML is only the UX side of it.
     AuthManager auth;
     backend.setAuthManager(&auth);
@@ -448,7 +448,9 @@ int main(int argc, char *argv[])
     QObject::connect(&updates, &UpdateChecker::restartRequested, &app, &QGuiApplication::quit);
 
 #ifdef BSI_CHROMIUM_UI
-    const bool chromiumUi = args.contains(QStringLiteral("--web-ui")) && !args.contains(QStringLiteral("--native-ui"));
+    // Qt WebEngine is the shipped workspace. Keep QML-only available for
+    // diagnosis and recovery without requiring the legacy --web-ui switch.
+    const bool chromiumUi = !args.contains(QStringLiteral("--native-ui"));
     if (chromiumUi) {
         auto *profile = QQuickWebEngineProfile::defaultProfile();
         profile->setUrlRequestInterceptor(new LocalContentPolicy(profile));

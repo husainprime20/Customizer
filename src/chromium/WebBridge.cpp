@@ -127,7 +127,7 @@ QVariantMap WebBridge::invoke(const QString &method, const QVariantMap &args)
     try {
     // These guards precede EVERY command, including read-only file access,
     // path/settings changes and opening a native page. JS is not the gate.
-    if (!m_auth.isAuthorized()) return failure(QStringLiteral("Sign in with Discord to unlock BSI Customizer."));
+    if (!m_auth.isAuthorized()) return failure(QStringLiteral("Sign in with Auth0 to unlock BSI Customizer."));
     if (m_settingsPanelManualTest
         && method != QLatin1String("readInterface")
         && method != QLatin1String("applySettingsPanelRebuild")
@@ -227,16 +227,17 @@ QVariantMap WebBridge::invoke(const QString &method, const QVariantMap &args)
         const QString developer = text("developerName").trimmed();
         const QString tagline = text("tagline").trimmed();
         const QVariantList links = args.value("links").toList();
-        if (developer.isEmpty() || developer.size() > 80 || tagline.size() > 120 || links.size() != 4)
-            return failure(QStringLiteral("Enter a developer name (up to 80 characters), a tagline (up to 120), and exactly four link slots."));
+        if (developer.isEmpty() || developer.size() > 80 || tagline.size() > 120 || links.size() > 8)
+            return failure(QStringLiteral("Enter a developer name (up to 80 characters), a tagline (up to 120), and no more than eight link buttons."));
         for (const QVariant &entry : links) {
             const QVariantMap link = entry.toMap();
             const QString kind = link.value("kind").toString();
             const QString title = link.value("title").toString().trimmed();
             const QString urlText = link.value("url").toString().trimmed();
-            if ((kind != QLatin1String("github") && kind != QLatin1String("discord") && kind != QLatin1String("youtube"))
+            if ((kind != QLatin1String("github") && kind != QLatin1String("discord")
+                 && kind != QLatin1String("youtube") && kind != QLatin1String("custom"))
                 || title.size() > 64 || urlText.size() > 512 || title.isEmpty() != urlText.isEmpty())
-                return failure(QStringLiteral("Each About link must use GitHub, Discord or YouTube and have both a label and HTTP(S) URL, or leave both blank."));
+                return failure(QStringLiteral("Each About link must use a supported service, have both a label and HTTP(S) URL, or leave both blank."));
             if (!urlText.isEmpty()) {
                 const QUrl url(urlText, QUrl::StrictMode);
                 const QString scheme = url.scheme().toLower();

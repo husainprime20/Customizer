@@ -27,6 +27,23 @@ Item {
     }
     function show(r) { report = r.msg || ""; return r; }
     function run(action, options) { return show(backend.workspace(action, options || {})); }
+    function refreshHistory(showStatus) {
+        const response = backend.workspace("history", {});
+        page.historyRows = response.entries || [];
+        if (showStatus !== false)
+            page.report = response.msg || "";
+        return response;
+    }
+    function restoreSelectedSnapshot() {
+        const row = page.historyRows[recoveryChoice.currentIndex];
+        if (!row || backend.busy)
+            return;
+        const response = page.run("restore", { id: row.id });
+        if (response.ok) {
+            page.refreshHistory(false);
+            page.report = response.msg || "";
+        }
+    }
     Connections {
         target: backend
         function onWorkspaceChanged() { page.plan = ({}); }
@@ -135,7 +152,7 @@ Item {
                 ColumnLayout {
                     width: parent.width; spacing: 10
                     Label { text: qsTr("Recovery center"); color: Theme.text; font.bold: true }
-                    ActionButton { text: qsTr("Refresh patch history"); enabled: !backend.busy; onClicked: { const r = page.run("history"); page.historyRows = r.entries || []; } }
+                    ActionButton { text: qsTr("Refresh patch history"); enabled: !backend.busy; onClicked: page.refreshHistory() }
                     StudioComboBox { id: recoveryChoice; Layout.fillWidth: true; model: page.historyRows; textRole: "id" }
                     StudioTextArea { Layout.fillWidth: true; readOnly: true; selectByMouse: true; color: Theme.textDim; wrapMode: TextEdit.Wrap; text: recoveryChoice.currentIndex >= 0 ? JSON.stringify(page.historyRows[recoveryChoice.currentIndex], null, 2) : qsTr("Workspace batches retain hash-verified recovery snapshots in AppData. Earlier editor operations still use their original .bak backups.") }
                     ActionButton { text: qsTr("Restore selected snapshot…"); enabled: recoveryChoice.currentIndex >= 0 && !backend.busy; onClicked: restoreDialog.open() }
@@ -228,6 +245,6 @@ Item {
         id: restoreDialog; anchors.centerIn: parent; modal: true; width: Math.min(500, page.width - 32)
         title: qsTr("Restore this recovery snapshot?"); standardButtons: Dialog.Ok | Dialog.Cancel
         contentItem: Label { wrapMode: Text.Wrap; text: qsTr("Only the exact selected EXE with the recorded post-patch hash may be restored. Updates and unrelated modifications block automatic restore.") }
-        onAccepted: { const row = page.historyRows[recoveryChoice.currentIndex]; if (row) page.run("restore", {id: row.id}); }
+        onAccepted: page.restoreSelectedSnapshot()
     }
 }

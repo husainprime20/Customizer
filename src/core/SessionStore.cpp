@@ -41,7 +41,7 @@ QByteArray base64UrlDecode(const QByteArray &data)
 }
 
 #ifdef Q_OS_WIN
-const BYTE kRefreshTokenEntropy[] = "BSI-Customizer Discord refresh-token v1";
+const BYTE kRefreshTokenEntropy[] = "BSI-Customizer Auth0 refresh-token v1";
 
 QByteArray protectForCurrentUser(const QByteArray &plain, QString *error)
 {
@@ -50,10 +50,10 @@ QByteArray protectForCurrentUser(const QByteArray &plain, QString *error)
     DATA_BLOB entropy { static_cast<DWORD>(sizeof(kRefreshTokenEntropy) - 1),
                         const_cast<BYTE *>(kRefreshTokenEntropy) };
     DATA_BLOB output {};
-    if (!CryptProtectData(&input, L"BSI Customizer Discord refresh token", &entropy,
+    if (!CryptProtectData(&input, L"BSI Customizer Auth0 refresh token", &entropy,
                           nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output)) {
         if (error)
-            *error = QStringLiteral("Windows could not protect the Discord refresh token.");
+            *error = QStringLiteral("Windows could not protect the Auth0 refresh token.");
         return {};
     }
     QByteArray encrypted(reinterpret_cast<const char *>(output.pbData),
@@ -73,7 +73,7 @@ QByteArray unprotectForCurrentUser(const QByteArray &encrypted, QString *error)
     if (!CryptUnprotectData(&input, nullptr, &entropy, nullptr, nullptr,
                             CRYPTPROTECT_UI_FORBIDDEN, &output)) {
         if (error)
-            *error = QStringLiteral("Windows could not unlock the saved Discord session. Sign in again.");
+            *error = QStringLiteral("Windows could not unlock the saved Auth0 session. Sign in again.");
         return {};
     }
     QByteArray plain(reinterpret_cast<const char *>(output.pbData),
@@ -96,7 +96,10 @@ SessionStore::SessionStore(const QString &dataDir)
     QDir().mkpath(m_dataDir);
     m_sessionFile = m_dataDir + QStringLiteral("/session.json");
     m_secretFile = m_dataDir + QStringLiteral("/secret.bin");
-    m_refreshTokenFile = m_dataDir + QStringLiteral("/discord-refresh.dpapi");
+    m_refreshTokenFile = m_dataDir + QStringLiteral("/auth0-refresh.dpapi");
+    // Drop the old provider-specific encrypted token during the migration; it
+    // can no longer be used after the app switches to Auth0.
+    QFile::remove(m_dataDir + QStringLiteral("/discord-refresh.dpapi"));
     reload();
 }
 
@@ -217,7 +220,7 @@ bool SessionStore::saveRefreshToken(const QString &token, QString *error)
 {
     if (token.trimmed().isEmpty()) {
         if (error)
-            *error = QStringLiteral("Discord did not issue a refresh token.");
+            *error = QStringLiteral("Auth0 did not issue a refresh token.");
         return false;
     }
 #ifndef Q_OS_WIN
@@ -233,12 +236,12 @@ bool SessionStore::saveRefreshToken(const QString &token, QString *error)
     QSaveFile out(m_refreshTokenFile);
     if (!out.open(QIODevice::WriteOnly)) {
         if (error)
-            *error = QStringLiteral("Could not open secure Discord credential storage.");
+            *error = QStringLiteral("Could not open secure Auth0 credential storage.");
         return false;
     }
     if (out.write(encrypted) != encrypted.size() || !out.commit()) {
         if (error)
-            *error = QStringLiteral("Could not save the protected Discord refresh token.");
+            *error = QStringLiteral("Could not save the protected Auth0 refresh token.");
         return false;
     }
     QFile::setPermissions(m_refreshTokenFile,
@@ -257,13 +260,13 @@ QString SessionStore::refreshToken(QString *error) const
     QFile in(m_refreshTokenFile);
     if (!in.open(QIODevice::ReadOnly)) {
         if (error)
-            *error = QStringLiteral("There is no saved Discord refresh token.");
+            *error = QStringLiteral("There is no saved Auth0 refresh token.");
         return {};
     }
     const QByteArray encrypted = in.readAll();
     if (encrypted.isEmpty()) {
         if (error)
-            *error = QStringLiteral("The saved Discord refresh token is empty.");
+            *error = QStringLiteral("The saved Auth0 refresh token is empty.");
         return {};
     }
     const QByteArray plain = unprotectForCurrentUser(encrypted, error);

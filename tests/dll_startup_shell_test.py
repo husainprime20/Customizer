@@ -11,11 +11,12 @@ import tempfile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QSG_RHI_BACKEND", "software")
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QUrl
+from PySide6.QtCore import QObject, QPointF, QRectF, QResource, Qt, QUrl
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
+from nucleo_resource_fixture import register_nucleo_resources
 
 app = QGuiApplication([])
 source = Path(__file__).resolve().parents[1] / "src/qml"
@@ -27,7 +28,9 @@ if screenshots:
     screenshots = Path(screenshots)
     screenshots.mkdir(parents=True, exist_ok=True)
 
+
 with tempfile.TemporaryDirectory() as directory:
+    nucleo_resources = register_nucleo_resources(directory)
     module = Path(directory) / "BSICustomizer"
     shutil.copytree(source, module)
     entries = ["module BSICustomizer", "singleton Theme 1.0 Theme.qml"]
@@ -100,10 +103,9 @@ QtObject {
  property bool progressIndeterminate:false
  property string note:""
  property string noteKind:""
- property string inviteUrl:""
  property string setupHint:""
  function signOut() { authorized=false; }
- function startDiscord() { return {Manual:true}; }
+ function startAuth0() { return {Manual:true}; }
  function continueSaved() {}
  function completeManual(value) {}
  function forgetSaved() {}
@@ -262,6 +264,7 @@ QtObject {
     objects.clear()
     engine.deleteLater()
     QTest.qWait(20)
+    assert QResource.unregisterResource(str(nucleo_resources))
 print(
     "PASS: full Main.qml DLL patcher navigation, physical input, responsive scrolling, consent, busy and auth gates (mock services)"
 )

@@ -1,14 +1,18 @@
-# Native studio UI refresh
+# Native recovery-shell UI refresh
 
-The HTML concept in `prototype/` has been adapted to the production Qt Quick interface. The desktop application still uses QML and its existing C++ engines; this is **not** a WebView2 migration. The product name remains **BSI Customizer**.
+This document records the native QML recovery frontend. The production workspace
+is the HTML/CSS/JavaScript UI hosted in Qt WebEngine inside the same Qt Quick
+application; both frontends retain the existing C++ engines and Auth0 gate. This
+is not a system-browser or localhost-server migration. The product name remains
+**BSI Customizer**.
 
 ## Applied
 
-- Graphite surfaces, restrained borders, mint default accent, and coordinated light-mode colors.
+- Slate surfaces, restrained borders, a sea-glass default accent, and coordinated warm-stone light-mode colors.
 - A quieter title bar with current-page breadcrumbs, grouped sidebar navigation, and the existing window controls.
 - A scrollable overview with a hero, toolkit shortcuts, real installation/resource/workspace counts, installation selection, and editable target paths.
 - Shared flat cards, buttons, navigation items, toggles, and notifications across the existing editors.
-- Restyled sign-in surfaces without changing Discord authorization, saved-session resume, or manual callback flows.
+- Restyled sign-in surfaces while retaining backend authorization guards, saved-session resume, and callback validation.
 - A collapsed-by-default activity log that automatically expands on errors.
 - Keyboard focus/activation for shared action buttons and sidebar entries.
 
@@ -16,7 +20,7 @@ The existing twelve page indices and backend connections remain intact. No sampl
 
 ## Preferences
 
-The default accent for a fresh settings profile is mint (`#6ce6d0`). Existing saved accents are preserved. Choose mint in **Appearance** if you want the prototype's exact accent on an existing installation. Light mode derives a darker UI accent for legibility without overwriting the saved preference.
+The default accent for new settings profiles is sea-glass teal (`#4FA393`). Former built-in defaults are migrated to the new palette; user-selected custom accents are preserved. The accent remains editable in **Appearance**. Light mode uses warm stone surfaces rather than stark white.
 
 ## Verification
 

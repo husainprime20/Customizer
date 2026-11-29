@@ -7,8 +7,9 @@ as a required PE dependency of the selected AMD64 `HD-Player.exe`. Expand the
 **PATCHER** sidebar category and click **DLL patcher**. Alternatively, use
 **Open DLL patcher** at the top of **COLLECTION**, above the skin packs. Both
 links open one dedicated editor; the form is no longer buried below the packs.
-The optional Chromium collection opens the **same native page**. No automatic
-file inspection, patching or DLL execution occurs on page entry.
+The default Qt WebEngine workspace and the native QML recovery shell expose the
+**same protected page**. No automatic file inspection, patching or DLL execution
+occurs on page entry.
 
 The new implementation is original C++ code, compiled into BSI. It does **not**
 embed or run the uploaded Python/JavaScript/PowerShell patchers, impersonate a

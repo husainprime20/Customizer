@@ -8,7 +8,7 @@ placeholder "EXE found" state, or a replacement login provider.
 ## Architecture and current status
 
 ```
-Unchanged native LoginGate.qml + AuthManager (Discord PKCE/session/access rules)
+Native LoginGate.qml + AuthManager (Auth0 PKCE/session/allowlist rules)
                                   |
                          authorized native shell
                                   |
@@ -18,7 +18,7 @@ Local Qt WebEngine / Chromium HTML + JS <-- Qt WebChannel --> WebBridge
 ```
 
 The normal Windows portable/installer workflow now builds this frontend with
-`BSI_CHROMIUM_UI=ON`. It opens by default, after the unchanged Discord login.
+`BSI_CHROMIUM_UI=ON`. It opens by default, after native Auth0 login.
 This corrects the earlier native-QML approximation; see [UNIFIED-UI.md](UNIFIED-UI.md).
 `--native-ui` remains an explicit recovery option and native-only developer builds
 remain supported. Feature forms no longer hand normal work to another editor.
@@ -58,7 +58,7 @@ are not claims about emulator playback.
 
 The merge does not alter the patch engines, AuthManager or SessionStore.
 Browser tests use a mock transport; native build/engine fixtures and deployed
-Windows renderer tests are separate checks, not real Discord OAuth coverage.
+Windows renderer tests are separate checks, not real Auth0 tenant/OAuth coverage.
 See [tool-to-engine mapping](CHROMIUM-MERGE-MAP.md).
 
 ## Invariants
@@ -147,31 +147,39 @@ For visual review only, serve `src/web` locally and select **View design preview
 The persistent banner and disabled native buttons make clear that a normal
 browser has neither a login session nor access to the native backend.
 
-## Discord sign-in in downloadable test bundles
+## Auth0 sign-in in downloadable test bundles
 
 The Chromium Actions workflow uses the same `ZLP_AUTH_JSON` repository secret
 (`BSIC_AUTH_JSON` alias) as the native release. It configures
-`BSI_REQUIRE_EMBEDDED_AUTH=ON`, embeds the public-client/server-role policy,
-and verifies the loaded embedded configuration before uploading a test bundle.
-A missing configuration now fails the build instead of producing a download
-that shows “Discord sign-in is not configured yet”. Fork PR builds without
-access to this secret cannot produce this sign-in-ready artifact.
+`BSI_REQUIRE_EMBEDDED_AUTH=ON`, embeds the Auth0 public-client policy and
+allowlist, and verifies the loaded embedded configuration before uploading a
+test bundle. A missing configuration fails the build instead of producing a
+download that cannot sign in. Fork PR builds without access to this secret
+cannot produce a sign-in-ready artifact.
 
-Do not put an OAuth client secret, bot token, or user session into this blob.
-Desktop Discord sign-in uses public-client PKCE. The guild/role authorization
-checks remain enabled, and local sidecar/environment policy overrides are
-rejected for these bundles just as they are for native releases.
+Do not put an Auth0 client secret, updater bot token, or user session into this
+blob. Desktop Auth0 sign-in uses public-client PKCE; sidecar/environment policy
+overrides are rejected for these bundles just as they are for native releases.
 
 Already downloaded bundles do not change when the workflow is fixed: download
-and use the newly verified standard portable/installer artifact. The HTML frontend now opens by default.
-This verification checks configuration and locked bridge behavior offline;
-it does not claim to have completed a real Discord OAuth sign-in.
+and use the newly verified standard portable/installer artifact. The HTML
+frontend opens by default. This verification checks configuration and locked
+bridge behavior offline; it does not claim to have completed a real Auth0 OAuth
+sign-in against a tenant.
 
 ## Reference UI refresh
 
-The workspace follows the supplied `gemini-code-1793470243134.html`: mint glass
-background and orbs, line-icon rail, compact navigation, target switcher,
-two-by-two dashboard, status sidebar, and recent activity. Manrope and Plus
+The supplied `gemini-code-1793470243134.html` remains a structural reference for
+the compact rail, target switcher, two-by-two dashboard, status sidebar and
+recent activity. The shared native/Chromium styling uses Aegean Slate: blue-slate
+surfaces, a restrained sea-glass accent and warm mineral light surfaces. Chromium
+uses backdrop blur; native QML uses translucent layers, bevels and specular
+highlights without adding a per-card blur pass.
+
+Navigation, dashboard tiles and settings tabs use the Glass family from Nucleo's
+official `nucleo-glass@1.4.1` package, bundled as local SVGs for offline use.
+Asset provenance, the recolored gradient palette and Nucleo's license link are
+recorded in [the icon subset notice](../src/web/nucleo-glass/README.md). Manrope and Plus
 Jakarta Sans are bundled locally with their OFL licenses; no Google Fonts/CDN
 requests are needed. The original prototype's Python bridge, simulated state,
 and remote dependencies are not used.

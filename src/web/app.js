@@ -3,6 +3,17 @@
   'use strict';
   const $ = s => document.querySelector(s);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const defaultAccent = '#4FA393';
+  const accentForeground = ([r, g, b]) => {
+    const linear = channel => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    const darkTextLuminance = 0.2126 * linear(17) + 0.7152 * linear(35) + 0.0722 * linear(31);
+    const contrast = foreground => (Math.max(foreground, luminance) + 0.05) / (Math.min(foreground, luminance) + 0.05);
+    return contrast(darkTextLuminance) >= contrast(1) ? '#11231F' : '#FFFFFF';
+  };
   const pages = [
     ['Overview', 'Dashboard', 'Customize your emulator.', 'Precision tools for themes, removals and advanced BlueStacks tweaks.'],
     ['Theme studio', 'Colors', 'Color studio', 'Load the real player palette, stage edits, then apply.'],
@@ -20,10 +31,13 @@
     ['Backups', 'Recovery', 'A way back.', 'Hash-verified snapshots for Workspace and Add-ons changes.'],
     ['Add-ons', 'Collection', 'Make it yours.', 'Six player palettes and button designs. Preview first. Apply deliberately.']
   ];
-  const icons = [`<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>`, `<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1"/>`, `<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/>`, `<path d="m4 16 5-7 4 4 7-9M15 4h5v5"/>`, `<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM8 12l3 3 5-6"/>`, `<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>`, `<path d="M5 7h14M5 12h14M5 17h14"/><circle cx="8" cy="7" r="1.5"/><circle cx="15" cy="12" r="1.5"/>`, `<path d="M4 5h16v12H8l-4 4zM8 10h8M8 13h5"/>`, `<circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>`, `<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>`, `<path d="m12 3 2.3 5.2L20 9l-4 4 .9 5.7-4.9-2.6-4.9 2.6L8 13 4 9l5.7-.8z"/>`, `<rect x="3" y="6" width="18" height="15" rx="2"/><path d="M8 6V3h8v3M3 11h18M10 11v3h4v-3"/>`];
-  icons.push(`<path d="M4 6h16M6 6l1 14h10l1-14M9 6V3h6v3M10 10v6M14 10v6"/>`);
-  icons.push('<path d="M3 12a9 9 0 1 0 3-6M3 3v6h6M12 7v5l3 2"/>', '<rect x="3" y="3" width="7" height="7" rx="2"/><path d="M14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>');
-  const svg = i => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[i]}</svg>`;
+  const pageIconNames = [
+    'grid', 'color-palette', 'image', 'gauge', 'circle-check', 'video',
+    'sliders-vertical', 'help-chat', 'gear', 'circle-info', 'sparkle',
+    'wrench-screwdriver', 'storage', 'box-archive', 'app-stack'
+  ];
+  const nucleoIcon = name => `<img src="nucleo-glass/${name}.svg" alt="" aria-hidden="true">`;
+  const svg = i => nucleoIcon(pageIconNames[i] || 'grid');
   let transport = null, preview = false, state = {}, page = 0, pending = false;
   let settingsPanelManualTestRouted = false;
   let palette = { entries: [], hex: [], presets: [], method: 'auto' };
@@ -64,14 +78,14 @@
     }
     if (!state.authorized && !preview) {
       $('#connection').hidden = false;
-      $('#connection-message').textContent = 'Sign in through the native Discord login to unlock the workspace.';
+      $('#connection-message').textContent = 'Sign in through the native Auth0 login to unlock the workspace.';
       logs = [];
     }
     document.body.dataset.light = String(state.effectiveTheme === 1);
     if (/^#[0-9a-f]{6}$/i.test(state.accent || '')) {
       const rgb = [1, 3, 5].map(i => parseInt(state.accent.slice(i, i + 2), 16));
       document.documentElement.style.setProperty('--a', rgb.join(','));
-      document.documentElement.style.setProperty('--on', (rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114) > 127 ? '#10251b' : '#ffffff');
+      document.documentElement.style.setProperty('--on', accentForeground(rgb));
     }
     chrome();
     if (pathChanged || resourcesChanged && !pending && !preserveResources || !pending && ((page === 11 || page === 14) && workspaceChanged || page === 9 && updateChanged)) renderView();
@@ -91,14 +105,14 @@
     return install?.profile || (state.exeFound ? 'BlueStacks Player' : 'No target selected');
   }
   const settingsIcons = {
-    appearance: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 1.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.1h-2.6v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1-1.8-1.8.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H6v-2.6h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1L9 6.6l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5v-.1h2.6v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1 1.8 1.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1h.1V14h-.1a1.7 1.7 0 0 0-1.1 1z"/></svg>',
-    updates: '<svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.7-2L20 12M4 12l2.7 5a7 7 0 0 0 11.7-2"/></svg>',
-    about: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/></svg>'
+    appearance: nucleoIcon('color-palette'),
+    updates: nucleoIcon('refresh'),
+    about: nucleoIcon('circle-info')
   };
   let settingsTab = 'appearance';
   function settingsAppearance() {
     return `<div class="settings-section-head"><span class="settings-eyebrow">WORKSPACE</span><h3>Appearance & installation</h3><p>Choose how BSI looks and which BlueStacks files its tools should use.</p></div>
-      <section class="settings-card"><div class="settings-card-head"><div><b>Color mode</b><p>Choose a comfortable look for the app.</p></div><span class="settings-badge">SAVES INSTANTLY</span></div><div class="settings-mode-row"><label class="editor-field"><span>Theme</span><select class="inp" id="appearance-mode" aria-label="App theme">${['Dark','Light','System'].map((name,i)=>`<option value="${i}" ${state.appearance===i?'selected':''}>${name}</option>`).join('')}</select></label><label class="editor-field"><span>Accent color</span><input type="color" class="inp settings-color" id="accent" aria-label="App accent" value="${esc(state.accent||'#9ce9c1')}"></label>${button('Save appearance','appearance',true)}</div></section>
+      <section class="settings-card"><div class="settings-card-head"><div><b>Color mode</b><p>Choose a comfortable look for the app.</p></div><span class="settings-badge">SAVES INSTANTLY</span></div><div class="settings-mode-row"><label class="editor-field"><span>Theme</span><select class="inp" id="appearance-mode" aria-label="App theme">${['Dark','Light','System'].map((name,i)=>`<option value="${i}" ${state.appearance===i?'selected':''}>${name}</option>`).join('')}</select></label><label class="editor-field"><span>Accent color</span><input type="color" class="inp settings-color" id="accent" aria-label="App accent" value="${esc(state.accent||defaultAccent)}"></label>${button('Save appearance','appearance',true)}</div></section>
       <section class="settings-card"><div class="settings-card-head"><div><b>BlueStacks locations</b><p>Set the player executable, helper DLL and configuration file.</p></div></div>${[['exe','HD-Player.exe'],['dll','QuickTemplates2 DLL'],['conf','bluestacks.conf']].map(([role,label])=>`<div class="settings-path"><label class="editor-field" for="path-${role}"><span>${label}</span><input class="inp mono" id="path-${role}" value="${esc(state[role+'Path']||'')}"></label>${button('Browse…','browse',false,`data-role="${role}"`)}${button('Set path','path',false,`data-role="${role}"`)}</div>`).join('')}<div class="button-grid">${button('Detect installations','detectInstalls')}${button('Restore EXE backup','restoreBackup')}</div>${(state.installs||[]).map((install,index)=>`<div class="settings-install"><span>${esc(install.profile||install.root)}</span>${button('Use installation','useInstall',false,`data-index="${index}"`)}</div>`).join('')}</section>`;
   }
   function settingsAboutData() {
@@ -190,18 +204,23 @@
   function chrome() {
     const current = pages[page];
     $('#canvas').classList.toggle('page', page !== 0);
+    $('#page-label').textContent = current[0];
+    $('#page-context').textContent = page === 0 ? 'BlueStacks / MSI App Player' : current[3];
     const groups = [
-      ['HOME', [0]], ['CUSTOMIZE', [1, 2, 3, 4, 5, 6]],
-      ['PRESENCE', [7, 10]], ['APP', [8, 9]], ['TOOLS', [11, 12]], ['RECOVERY', [13]], ['COLLECTION', [14]]
+      ['HOME', [0]], ['PLAYER TOOLS', [1, 2, 3, 4, 5, 6]],
+      ['PRESENCE', [7, 10]], ['APPLICATION', [8, 9]], ['WORKSPACE', [11, 12]],
+      ['RECOVERY', [13]], ['ADD-ONS', [14]]
     ];
-    $('#spine').innerHTML = groups.map(([label, items]) => `<div class="nav-group"><span class="nav-group-label">${label === 'CUSTOMIZE' ? 'PATCHER' : label}</span>${items.map(i => `<button class="icon${page === i ? ' on' : ''}" data-page="${i}" aria-label="${pages[i][0]}" aria-current="${page === i ? 'page' : 'false'}"><span class="nav-glyph">${svg(i)}</span><span class="nav-label">${esc(pages[i][0])}</span></button>`).join('')}</div>`).join('');
+    $('#spine').innerHTML = groups.map(([label, items]) => `<div class="nav-group"><span class="nav-group-label">${label}</span>${items.map(i => `<button class="icon${page === i ? ' on' : ''}" data-page="${i}" aria-label="${pages[i][0]}" aria-current="${page === i ? 'page' : 'false'}"><span class="nav-glyph">${svg(i)}</span><span class="nav-label">${esc(pages[i][0])}</span></button>`).join('')}</div>`).join('');
+    $('#runtime-title').textContent = preview ? 'DESIGN PREVIEW' : 'QT WEBENGINE';
+    $('#runtime-label').textContent = preview ? 'Actions are disabled' : state.authorized ? 'Native services connected' : 'Awaiting sign-in';
     $('#session').className = 'session' + (state.busy || pending ? ' busy' : !state.exeFound ? ' bad' : '');
-    $('#session').innerHTML = `<i></i><b>${esc(preview ? 'Design preview' : state.authorized ? 'Discord verified' : 'Sign-in required')}</b><span>${state.busy || pending ? 'WORKING' : state.exeFound ? 'READY' : 'NO TARGET'}</span><em></em>`;
-    $('#hero').innerHTML = `<div class="hero"><div class="hero-main"><div class="kicker">Control center / ${esc(current[1]).toLowerCase()}</div><h1>${esc(current[2])}</h1><p>${esc(current[3])}</p><div class="hero-line"></div></div><div class="target-card"><small>Active target</small><b>${esc(targetName())}</b><div class="ready${state.exeFound ? '' : ' bad'}"><i></i>${state.exeFound ? 'HD-Player.exe detected' : 'Select your player in Settings'}</div></div></div>`;
+    $('#session').innerHTML = `<i></i><b>${esc(preview ? 'Design preview' : state.authorized ? 'Auth0 verified' : 'Sign-in required')}</b><span>${state.busy || pending ? 'WORKING' : state.exeFound ? 'READY' : 'NO TARGET'}</span><em></em>`;
+    $('#hero').innerHTML = `<div class="hero"><div class="hero-main"><div class="kicker"><span class="overview-dot" aria-hidden="true"></span>WORKSPACE OVERVIEW</div><h1>${esc(current[2])}</h1><p>${esc(current[3])}</p><div class="hero-meta"><span>${preview ? 'Design preview only' : 'Qt WebEngine workspace'}</span><span>${preview ? 'Native actions disabled' : 'Native operations protected'}</span></div></div><div class="target-card"><small>ACTIVE PLAYER</small><b>${esc(targetName())}</b><div class="ready${state.exeFound ? '' : ' bad'}"><i></i>${state.exeFound ? 'HD-Player.exe detected' : 'Select a player in Settings'}</div><div class="target-foot"><span>Target status</span><strong>${state.exeFound ? 'Ready' : 'Not configured'}</strong></div></div></div>`;
     $('#profile-options').innerHTML = `<div class="pd-h">Target installations</div>${(state.installs || []).map((install, index) => `<button class="pd-opt" data-action="useInstall" data-index="${index}" ${enabled() ? '' : 'disabled'}><i></i>${esc(install.profile || install.root)}</button>`).join('') || '<p class="note">Detect your installations in Settings.</p>'}<button class="pd-opt" data-page="8">Manage targets ↗</button>`;
-    $('#stats').innerHTML = page === 0 ? `<div class="stats">${[['Profile', targetName(), 'Active target'], ['Executable', state.exeFound ? 'Found' : 'Missing', 'HD-Player.exe'], ['Colors', palette.entries.filter(c => !!c.edit).length, 'Staged edits'], ['Resources', resources.length || '—', 'Explicit scans only']].map(([k, v, hint]) => `<div class="stat"><small>${k}</small><b>${esc(v)}</b><span>${hint}</span></div>`).join('')}</div>` : '';
+    $('#stats').innerHTML = page === 0 ? `<div class="stats">${[['Target', targetName(), 'Selected installation'], ['Executable', state.exeFound ? 'Detected' : 'Not found', 'HD-Player.exe'], ['Staged colors', palette.entries.filter(c => !!c.edit).length, 'Unapplied edits'], ['Resources', resources.length || '—', 'After a manual scan']].map(([k, v, hint]) => `<div class="stat"><small>${k}</small><b>${esc(v)}</b><span>${hint}</span></div>`).join('')}</div>` : '';
     const meters = [['Colors staged', palette.entries.filter(c => !!c.edit).length, palette.entries.length], ['Resources loaded', resources.length, Math.max(resources.length, 1)], ['Target selected', state.exeFound ? 1 : 0, 1]];
-    $('#tele').innerHTML = `<div class="telemetry"><div class="section-label">Live overview</div><h2>System state</h2>${meters.map(([label, value, total], i) => `<div class="meter"><div class="meter-top"><span>${label}</span><b>${i === 2 ? (value ? 'Ready' : 'Not set') : value + ' / ' + total}</b></div><div class="bar ${i === 1 ? 'blue' : i === 2 ? 'white' : ''}"><i style="width:${total ? Math.min(100, value / total * 100) : 0}%"></i></div></div>`).join('')}<div class="divider"></div>${[['Session', preview ? 'Preview only' : state.authorized ? 'Discord verified' : 'Required'], ['Engine', state.busy || pending ? 'Working…' : 'Idle'], ['Version', state.version || '—']].map(([k, v]) => `<div class="mini-status"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}<div class="tele-actions">${button('OPEN PATCH WORKSPACE', 'workspaceHome', true)}${button('RESTORE ORIGINAL', 'restoreBackup')}<div class="tools">${button('Sign out', 'signOut')}</div></div></div>`;
+    $('#tele').innerHTML = `<div class="telemetry"><div class="telemetry-head"><div><div class="section-label">WORKSPACE STATUS</div><h2>System state</h2></div><span class="status-badge${state.exeFound ? ' ready' : ''}"><i></i>${state.busy || pending ? 'Working' : state.exeFound ? 'Ready' : 'Setup needed'}</span></div>${meters.map(([label, value, total], i) => `<div class="meter"><div class="meter-top"><span>${label}</span><b>${i === 2 ? (value ? 'Ready' : 'Not set') : value + ' / ' + total}</b></div><div class="bar ${i === 1 ? 'blue' : i === 2 ? 'white' : ''}"><i style="width:${total ? Math.min(100, value / total * 100) : 0}%"></i></div></div>`).join('')}<div class="divider"></div>${[['Session', preview ? 'Preview only' : state.authorized ? 'Auth0 verified' : 'Required'], ['Engine', state.busy || pending ? 'Working…' : 'Idle'], ['Version', state.version || '—']].map(([k, v]) => `<div class="mini-status"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}<div class="tele-actions">${button('Open patch workspace', 'workspaceHome', true)}${button('Restore original', 'restoreBackup')}<div class="tools">${button('Sign out', 'signOut')}</div></div></div>`;
     updateWindowMode(windowMaximized);
     renderLogs(); markBusy();
   }
@@ -211,7 +230,13 @@
   function renderView() {
     let html = '';
     if (page === 0) {
-      html = `<div class="matrix">${[[11, 'Patch workspace', 'Plan, validate and apply your changes safely.'], [1, 'Color studio', 'Edit your player palette and stage live selections.'], [6, 'UI removals', 'Select unwanted emulator controls.'], [8, 'Instance control', 'Manage targets, instances and player paths.']].map(([i, title, desc], n) => `<button class="tile${n === 0 ? ' primary' : ''}" data-page="${i}"><span class="num">0${n + 1}</span><span class="glyph">${svg(i)}</span><h3>${title}</h3><p>${desc}</p></button>`).join('')}</div>`;
+      const shortcuts = [
+        [11, 'Patch workspace', 'Review a plan, run a dry-run, then apply deliberately.'],
+        [1, 'Theme studio', 'Stage player color changes before writing them.'],
+        [6, 'Player interface', 'Shape the in-player layout and remove distractions.'],
+        [8, 'Manage installations', 'Choose the player and review its configured paths.']
+      ];
+      html = `<div class="dashboard-section-title"><div><span class="section-label">COMMON TASKS</span><h2>Quick access</h2></div><span>Four shortcuts · all changes stay reviewable</span></div><div class="matrix">${shortcuts.map(([i, title, desc], n) => `<button class="tile" data-page="${i}" aria-label="Open ${title}"><span class="num">0${n + 1}</span><span class="glyph">${svg(i)}</span><span class="tile-arrow" aria-hidden="true">↗</span><span class="tile-copy"><h3>${title}</h3><p>${desc}</p></span></button>`).join('')}</div>`;
     } else if (page === 1) {
       const rows = palette.method === 'hex' ? palette.hex : palette.entries;
       html = panel(`<div class="sec"><div class="sec-h">Live player palette</div><div class="tools"><select class="inp" id="theme-mode"><option value="auto">Auto detect</option><option value="qml">QML (new)</option><option value="hex">Hex (old)</option></select>${button('Load theme', 'loadTheme', true)}${button('Apply staged colors', 'applyTheme')}${native(1)}</div><p class="note">${esc(state.themeStatus || 'Load the target theme to see real colors. No sample values are patched.')}</p><p class="note">${esc(state.themeDetection || '')}${state.themeStale ? ' · Target changed: reload before applying.' : ''}</p>${palette.presets.length ? `<div class="tools"><select class="inp" id="preset">${palette.presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>${button('Stage preset', 'preset')}</div>` : ''}<div class="color-list">${rows.length ? rows.map((row, index) => {
@@ -231,7 +256,7 @@
       const bootOptions = page === 5 ? `<label class="editor-field"><span>Boot animation theme</span><select class="inp" id="boot-mode" data-draft="bootMode"><option value="aurora" ${bootMode === 'aurora' ? 'selected' : ''}>Aurora glow</option><option value="orbit" ${bootMode === 'orbit' ? 'selected' : ''}>Orbit rings</option><option value="pulse" ${bootMode === 'pulse' ? 'selected' : ''}>Pulse wave</option><option value="solar" ${bootMode === 'solar' ? 'selected' : ''}>Solar flare</option><option value="video" ${bootMode === 'video' ? 'selected' : ''}>Custom MP4</option></select></label><label class="editor-field" for="boot-startup-text"><span>Startup message</span><input class="inp" id="boot-startup-text" data-draft="startupText" maxlength="120" placeholder="Emulator is starting…" value="${esc(drafts.startupText ?? '')}"><small>Leave blank for the default. Maximum 120 characters.</small></label><div class="boot-preview theme-${esc(bootTheme)}" aria-label="Animated emulator boot preview"><div class="boot-glow"></div><div class="boot-preview-pulse"></div><div class="boot-preview-orbit"></div><div class="boot-ring"><div class="boot-orbit"></div>${bootLogoPreview ? `<img class="boot-logo" src="${esc(bootLogoPreview)}" alt="">` : '<div class="boot-logo-placeholder" aria-hidden="true"></div>'}</div><span class="boot-status">${esc((drafts.startupText || '').trim() ? drafts.startupText : 'Emulator is starting…')}</span></div>${bootMode === 'video' ? `<div class="tools">${button('Choose MP4…', 'bootVideoBrowse')}<span id="boot-video-selected" class="note grow">${esc(drafts.bootVideo || 'No MP4 selected')}</span></div>` : ''}<p class="note">The selected animation is written as Assets/BootScreen.html beside the chosen HD-Player.exe. Aurora, Orbit, Pulse and Solar need no extra files. Custom MP4 uses Assets/Promo.mp4. The original EXE is backed up.</p>` : '';
       html = panel(`<div class="sec"><div class="sec-h">${pages[page][0]}</div><p class="native-note">These commands call the existing engines directly. Close all emulator instances before changing files. Backups and validation stay in C++.</p>${page === 3 ? `<label class="lbl" for="fps-limit">FPS limit</label><input id="fps-limit" class="inp" type="number" min="1" max="10000" data-draft="fps" value="${esc(drafts.fps || '240')}">` : page === 5 ? `<label class="lbl" for="boot-hold">Boot hold (milliseconds)</label><input id="boot-hold" class="inp" type="number" min="0" max="15000" data-draft="hold" value="${esc(drafts.hold || '3000')}">${bootOptions}` : ''}<div class="button-grid">${commands.map(([label, action]) => button(label, action)).join('')}${native(page)}</div><pre id="operation-result"></pre></div>`);
     } else if (page === 8) {
-      html = panel(`<div class="sec"><div class="sec-h">Application appearance</div><div class="tools"><select class="inp" id="appearance-mode" aria-label="App theme">${['Dark', 'Light', 'System'].map((v, i) => `<option value="${i}" ${state.appearance === i ? 'selected' : ''}>${v}</option>`).join('')}</select><input type="color" id="accent" aria-label="App accent" value="${esc(state.accent || '#9ce9c1')}">${button('Save appearance', 'appearance', true)}</div></div><div class="sec"><div class="sec-h">Native targets</div>${['exe', 'dll', 'conf'].map(role => `<label class="lbl" for="path-${role}">${{ exe: 'HD-Player.exe', dll: 'Qt5/Qt6 QuickTemplates2 DLL', conf: 'bluestacks.conf' }[role]}</label><div class="path-row"><input class="inp mono" id="path-${role}" value="${esc(state[role + 'Path'] || '')}">${button('Browse…', 'browse', false, `data-role="${role}"`)}${button('Set path', 'path', false, `data-role="${role}"`)}</div>`).join('')}<div class="button-grid">${button('Detect installations', 'detectInstalls')}${button('Restore EXE backup', 'restoreBackup')}</div>${(state.installs || []).map((install, index) => `<div class="kv"><span>${esc(install.profile || install.root)}</span>${button('Use installation', 'useInstall', false, `data-index="${index}"`)}</div>`).join('')}</div>`);
+      html = panel(`<div class="sec"><div class="sec-h">Application appearance</div><div class="tools"><select class="inp" id="appearance-mode" aria-label="App theme">${['Dark', 'Light', 'System'].map((v, i) => `<option value="${i}" ${state.appearance === i ? 'selected' : ''}>${v}</option>`).join('')}</select><input type="color" id="accent" aria-label="App accent" value="${esc(state.accent || defaultAccent)}">${button('Save appearance', 'appearance', true)}</div></div><div class="sec"><div class="sec-h">Native targets</div>${['exe', 'dll', 'conf'].map(role => `<label class="lbl" for="path-${role}">${{ exe: 'HD-Player.exe', dll: 'Qt5/Qt6 QuickTemplates2 DLL', conf: 'bluestacks.conf' }[role]}</label><div class="path-row"><input class="inp mono" id="path-${role}" value="${esc(state[role + 'Path'] || '')}">${button('Browse…', 'browse', false, `data-role="${role}"`)}${button('Set path', 'path', false, `data-role="${role}"`)}</div>`).join('')}<div class="button-grid">${button('Detect installations', 'detectInstalls')}${button('Restore EXE backup', 'restoreBackup')}</div>${(state.installs || []).map((install, index) => `<div class="kv"><span>${esc(install.profile || install.root)}</span>${button('Use installation', 'useInstall', false, `data-index="${index}"`)}</div>`).join('')}</div>`);
     } else if (page === 13 || page === 14) {
       html = panel(collection.render(page));
     } else {
@@ -295,7 +320,7 @@
     }, 300);
   }
   async function request(method, args = {}) {
-    if (!enabled()) throw new Error('Native operations require the desktop runtime, a verified Discord session and an idle engine.');
+    if (!enabled()) throw new Error('Native operations require the desktop runtime, a verified Auth0 session and an idle engine.');
     pending = true; chrome();
     try {
       const value = await transport.invoke(method, args);

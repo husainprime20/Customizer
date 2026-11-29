@@ -41,10 +41,10 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControl
 
 qt_standard_project_setup(REQUIRES 6.5)
 
-# Staged UI migration: keep native builds/deployment unchanged unless requested.
-# Qt WebEngine ships Chromium helpers, locales and .pak data; it is not a
-# system-browser/localhost service and needs a complete Qt deployment.
-option(BSI_CHROMIUM_UI "Build optional legacy Chromium workspace" OFF)
+# The production workspace is HTML/CSS rendered by Qt WebEngine (Chromium),
+# hosted inside the existing Qt Quick window and backed by the native C++ bridge.
+# Native-only development/recovery builds can explicitly disable this option.
+option(BSI_CHROMIUM_UI "Build the Qt WebEngine Chromium workspace" ON)
 if(BSI_CHROMIUM_UI)
     find_package(Qt6 6.5 REQUIRED COMPONENTS WebEngineQuick WebChannel)
 endif()
@@ -235,15 +235,13 @@ target_link_libraries(BSICustomizer PRIVATE bsi_7z bsi_zopfli)
 target_include_directories(BSICustomizer PRIVATE src)
 
 # ---------------------------------------------------------------------------
-# Optional build-time auth embed ("zip auth json"): the whole auth.json blob
-# comes from the ZLP_AUTH_JSON repository secret (BSIC_AUTH_JSON accepted as
-# an alias) and is baked into the EXE as :/bsic_auth/auth.json, so released
-# builds sign in with no sidecar file. Production release builds can require
-# this embed and treat it as authoritative, so a local auth.json or environment
-# override cannot replace the role policy. Development builds may omit it.
+# Optional build-time auth embed: the whole auth.json blob comes from the
+# ZLP_AUTH_JSON repository secret (BSIC_AUTH_JSON accepted as an alias) and is
+# baked into the EXE as :/bsic_auth/auth.json. Release builds may require this
+# embedded Auth0 policy and ignore local config/environment overrides.
 # ---------------------------------------------------------------------------
 option(BSI_REQUIRE_EMBEDDED_AUTH
-    "Fail closed unless Discord authorization config is embedded in this build" OFF)
+    "Fail closed unless a usable Auth0 authorization policy is embedded" OFF)
 set(BSI_AUTH_EMBED_DIR "${CMAKE_BINARY_DIR}/generated")
 set(BSI_AUTH_EMBED_JSON "${BSI_AUTH_EMBED_DIR}/auth.json")
 set(BSI_AUTH_BLOB "$ENV{ZLP_AUTH_JSON}")
@@ -251,19 +249,45 @@ if(BSI_AUTH_BLOB STREQUAL "")
     set(BSI_AUTH_BLOB "$ENV{BSIC_AUTH_JSON}")
 endif()
 if(BSI_REQUIRE_EMBEDDED_AUTH AND BSI_AUTH_BLOB STREQUAL "")
-    message(FATAL_ERROR "This build requires ZLP_AUTH_JSON (or BSIC_AUTH_JSON) so the authorization policy cannot be replaced by a local auth.json file.")
+    message(FATAL_ERROR "This build requires ZLP_AUTH_JSON (or BSIC_AUTH_JSON) with an Auth0 domain, client ID and allowlist.")
 endif()
 if(BSI_REQUIRE_EMBEDDED_AUTH)
-    string(JSON BSI_AUTH_DISCORD_TYPE ERROR_VARIABLE BSI_AUTH_PARSE_ERROR
-        TYPE "${BSI_AUTH_BLOB}" discord)
+    string(JSON BSI_AUTH0_TYPE ERROR_VARIABLE BSI_AUTH_PARSE_ERROR
+        TYPE "${BSI_AUTH_BLOB}" auth0)
     if(NOT BSI_AUTH_PARSE_ERROR STREQUAL "NOTFOUND"
-       OR NOT BSI_AUTH_DISCORD_TYPE STREQUAL "OBJECT")
-        message(FATAL_ERROR "ZLP_AUTH_JSON must be plain JSON with a discord object in a release build.")
+       OR NOT BSI_AUTH0_TYPE STREQUAL "OBJECT")
+        message(FATAL_ERROR "ZLP_AUTH_JSON must be plain JSON with an auth0 object in a release build.")
     endif()
-    string(JSON BSI_AUTH_CLIENT_SECRET ERROR_VARIABLE BSI_AUTH_JSON_ERROR
-        GET "${BSI_AUTH_BLOB}" discord clientSecret)
-    if(BSI_AUTH_JSON_ERROR STREQUAL "NOTFOUND" AND NOT BSI_AUTH_CLIENT_SECRET STREQUAL "")
-        message(FATAL_ERROR "Do not embed a Discord OAuth client secret in a desktop EXE. Configure the Discord app as a public PKCE client and leave discord.clientSecret empty.")
+    string(JSON BSI_AUTH0_DOMAIN ERROR_VARIABLE BSI_AUTH0_DOMAIN_ERROR
+        GET "${BSI_AUTH_BLOB}" auth0 domain)
+    string(JSON BSI_AUTH0_CLIENT_ID ERROR_VARIABLE BSI_AUTH0_CLIENT_ID_ERROR
+        GET "${BSI_AUTH_BLOB}" auth0 clientId)
+    if(NOT BSI_AUTH0_DOMAIN_ERROR STREQUAL "NOTFOUND"
+       OR BSI_AUTH0_DOMAIN STREQUAL ""
+       OR NOT BSI_AUTH0_CLIENT_ID_ERROR STREQUAL "NOTFOUND"
+       OR BSI_AUTH0_CLIENT_ID STREQUAL "")
+        message(FATAL_ERROR "The embedded Auth0 policy must set non-empty auth0.domain and auth0.clientId values.")
+    endif()
+
+    string(JSON BSI_AUTH0_CLIENT_SECRET ERROR_VARIABLE BSI_AUTH0_SECRET_ERROR
+        GET "${BSI_AUTH_BLOB}" auth0 clientSecret)
+    if(BSI_AUTH0_SECRET_ERROR STREQUAL "NOTFOUND" AND NOT BSI_AUTH0_CLIENT_SECRET STREQUAL "")
+        message(FATAL_ERROR "Do not embed an Auth0 client secret in a desktop EXE. Native applications must use public-client PKCE.")
+    endif()
+
+    set(BSI_AUTH0_HAS_ALLOWLIST OFF)
+    foreach(BSI_AUTH0_LIST_NAME allowedSubjects allowedEmails)
+        string(JSON BSI_AUTH0_LIST_TYPE ERROR_VARIABLE BSI_AUTH0_LIST_ERROR
+            TYPE "${BSI_AUTH_BLOB}" auth0 ${BSI_AUTH0_LIST_NAME})
+        if(BSI_AUTH0_LIST_ERROR STREQUAL "NOTFOUND" AND BSI_AUTH0_LIST_TYPE STREQUAL "ARRAY")
+            string(JSON BSI_AUTH0_LIST_LENGTH LENGTH "${BSI_AUTH_BLOB}" auth0 ${BSI_AUTH0_LIST_NAME})
+            if(BSI_AUTH0_LIST_LENGTH GREATER 0)
+                set(BSI_AUTH0_HAS_ALLOWLIST ON)
+            endif()
+        endif()
+    endforeach()
+    if(NOT BSI_AUTH0_HAS_ALLOWLIST)
+        message(FATAL_ERROR "The embedded Auth0 policy must include a non-empty auth0.allowedSubjects or auth0.allowedEmails array.")
     endif()
 endif()
 if(BSI_REQUIRE_EMBEDDED_AUTH)
@@ -355,6 +379,31 @@ qt_add_resources(BSICustomizer "settings_panel_icons"
         src/assets/settings-panel-icons/about.svg
 )
 
+set(BSI_NUCLEO_GLASS_ICONS
+    src/web/nucleo-glass/grid.svg
+    src/web/nucleo-glass/color-palette.svg
+    src/web/nucleo-glass/image.svg
+    src/web/nucleo-glass/gauge.svg
+    src/web/nucleo-glass/circle-check.svg
+    src/web/nucleo-glass/video.svg
+    src/web/nucleo-glass/sliders-vertical.svg
+    src/web/nucleo-glass/help-chat.svg
+    src/web/nucleo-glass/gear.svg
+    src/web/nucleo-glass/circle-info.svg
+    src/web/nucleo-glass/sparkle.svg
+    src/web/nucleo-glass/wrench-screwdriver.svg
+    src/web/nucleo-glass/storage.svg
+    src/web/nucleo-glass/box-archive.svg
+    src/web/nucleo-glass/app-stack.svg
+    src/web/nucleo-glass/code-editor.svg
+    src/web/nucleo-glass/refresh.svg
+)
+foreach(_icon IN LISTS BSI_NUCLEO_GLASS_ICONS)
+    get_filename_component(_icon_name "${_icon}" NAME)
+    set_source_files_properties("${_icon}" PROPERTIES
+        QT_RESOURCE_ALIAS "nucleo-glass/${_icon_name}")
+endforeach()
+
 qt_add_qml_module(BSICustomizer
     URI BSICustomizer
     VERSION 1.0
@@ -435,6 +484,7 @@ qt_add_qml_module(BSICustomizer
         src/qml/img/orb-blue.png
         src/qml/img/orb-green.png
         src/qml/img/orb-violet.png
+        ${BSI_NUCLEO_GLASS_ICONS}
 )
 
 # Short, space-free qrc path used by main.cpp for the window/taskbar icon:
@@ -486,8 +536,8 @@ if(BSI_CHROMIUM_UI)
     target_include_directories(BSICustomizer PRIVATE src)
     target_compile_definitions(BSICustomizer PRIVATE BSI_CHROMIUM_UI=1)
     target_link_libraries(BSICustomizer PRIVATE Qt6::WebEngineQuick Qt6::WebChannel)
-    # Keep optional WebEngine imports outside the native-only qmldir scanned by
-    # the existing production packager, but retain the runtime URL/relative pages.
+    # Keep the WebEngine root outside the shared native QML module scan while
+    # retaining its runtime URL and local embedded-page resources.
     set_source_files_properties(src/chromium/ChromiumMain.qml PROPERTIES
         QT_RESOURCE_ALIAS "src/qml/ChromiumMain.qml")
     qt_add_resources(BSICustomizer "bsi_chromium_qml"
@@ -496,6 +546,7 @@ if(BSI_CHROMIUM_UI)
     qt_add_resources(BSICustomizer "bsi_chromium_assets"
         PREFIX "/bsi-web" BASE "src/web"
         FILES src/web/index.html src/web/styles.css src/web/transport.js src/web/resource-search.js src/web/editors.js src/web/maintenance.js src/web/effects.js src/web/addons.js src/web/app.js src/web/icon.png
+            ${BSI_NUCLEO_GLASS_ICONS}
             src/web/fonts/manrope-latin.woff2 src/web/fonts/plus-jakarta-sans-latin.woff2
             src/web/fonts/NotoSansMath-Regular.ttf src/web/fonts/NotoSansMath-LICENSE.txt
             src/web/fonts/manrope-LICENSE.txt src/web/fonts/plus-jakarta-sans-LICENSE.txt)

@@ -1,7 +1,8 @@
 pragma Singleton
 import QtQuick
 
-// Quiet control-center tokens. System light mode remains supported in Settings.
+// Aegean Slate: a professional blue-green control center that stays legible in
+// dark mode and keeps light mode warm, grounded, and comfortably below pure white.
 QtObject {
     id: theme
     readonly property string bodyFont: "Inter"
@@ -10,53 +11,87 @@ QtObject {
     readonly property bool reduceMotion: themes.reduceMotion
     readonly property bool backgroundMotion: themes.backgroundMotion
     readonly property int revealDuration: reduceMotion ? 0 : 220
-    readonly property color hoverFill: Qt.alpha(accent, dark ? 0.12 : 0.08)
-    readonly property color hoverBorder: Qt.alpha(accent, 0.45)
-    readonly property int motionDuration: reduceMotion ? 0 : 150
     readonly property bool dark: themes.effectiveTheme === 0
-    readonly property color defaultAccent: "#7C5CFF"
+    readonly property color defaultAccent: "#4FA393"
     readonly property color accent: themes.accentColor
-    readonly property color accentSoft: Qt.alpha(accent, 0.08)
-    readonly property color accentText: dark ? "#c3b6ff" : "#6143da"
-    readonly property color window: dark ? "#0A0A0E" : "#f4f4f8"
-    readonly property color sidebar: window
+    readonly property color accentBright: Qt.lighter(accent, 1.16)
+    readonly property color accentDeep: Qt.darker(accent, 1.12)
+    readonly property color accentAlt: "#457E93"
+    readonly property color highlight: "#B6DED7"
+    readonly property color accentSoft: Qt.alpha(accent, dark ? 0.16 : 0.13)
+    readonly property color accentText: dark ? "#B9E4DC" : "#285F56"
+    readonly property color hoverFill: Qt.alpha(accent, dark ? 0.16 : 0.13)
+    readonly property color hoverBorder: Qt.alpha(accent, 0.58)
+    readonly property int motionDuration: reduceMotion ? 0 : 150
+    // Warm mineral light surfaces are intentionally softer than paper white.
+    readonly property color window: dark ? "#111820" : "#E0DAD0"
+    readonly property color sidebar: glassRail
     readonly property color topbar: window
-    readonly property color card: dark ? "#111116" : "#ffffff"
-    readonly property color cardLow: dark ? "#0D0D12" : "#f7f7fa"
-    readonly property color raised: dark ? "#17171D" : "#eeeeF4"
-    readonly property color border: dark ? "#12ffffff" : "#16000000"
-    readonly property color borderStrong: dark ? "#29ffffff" : "#30000000"
+    // Shared semantic fills intentionally use the same translucent material
+    // tokens as Card, so dense editors and legacy rows inherit the glass finish.
+    readonly property color card: glassSurface
+    readonly property color cardLow: dark ? Qt.rgba(12 / 255, 18 / 255, 23 / 255, 0.78)
+                                           : Qt.rgba(0.75, 0.72, 0.67, 0.44)
+    readonly property color raised: glassRaised
+    readonly property color border: dark ? Qt.rgba(0.55, 0.78, 0.76, 0.18) : Qt.rgba(0.22, 0.27, 0.25, 0.20)
+    readonly property color borderStrong: dark ? Qt.rgba(0.62, 0.84, 0.82, 0.34) : Qt.rgba(0.22, 0.27, 0.25, 0.30)
     readonly property color hairline: border
-    readonly property color text: dark ? "#F2F2F5" : "#17171d"
-    readonly property color textDim: dark ? "#8A8A96" : "#63636f"
-    readonly property color tertiary: dark ? "#5C5C68" : "#777783"
-    readonly property color soft: dark ? "#b1b1bd" : "#494955"
-    readonly property color danger: dark ? "#e59797" : "#ac3549"
-    readonly property color ok: dark ? "#c1c1cc" : "#53604b"
-    readonly property color ready: "#C8E86A"
-    readonly property color warn: dark ? "#d2b18d" : "#886339"
+    readonly property color text: dark ? "#F2F6F5" : "#303937"
+    readonly property color textDim: dark ? "#B7C4C1" : "#5B6661"
+    readonly property color tertiary: dark ? "#81938F" : "#747A71"
+    readonly property color soft: dark ? "#D0DDDA" : "#525C56"
+    readonly property color danger: dark ? "#F58C91" : "#A43138"
+    readonly property color ok: dark ? "#A9D8B6" : "#42694A"
+    readonly property color ready: "#72C79B"
+    readonly property color warn: dark ? "#EDC57B" : "#925D1E"
 
-    // Skeuomorphism + Glassmorphism material tokens (layered depth, specular rims, recessed wells).
-    readonly property color glassSurface: dark ? Qt.rgba(17 / 255, 17 / 255, 22 / 255, 0.78) : Qt.rgba(1, 1, 1, 0.80)
-    readonly property color glassRaised: dark ? Qt.rgba(28 / 255, 29 / 255, 38 / 255, 0.86) : Qt.rgba(0.97, 0.97, 0.99, 0.88)
-    readonly property color glassRail: dark ? Qt.rgba(13 / 255, 14 / 255, 20 / 255, 0.84) : Qt.rgba(0.95, 0.95, 0.98, 0.86)
-    readonly property color glassEdgeTop: dark ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.90)
-    readonly property color glassEdgeBottom: dark ? Qt.rgba(0, 0, 0, 0.52) : Qt.rgba(0.08, 0.10, 0.18, 0.14)
-    readonly property color glassSheen: dark ? Qt.rgba(1, 1, 1, 0.045) : Qt.rgba(1, 1, 1, 0.55)
-    readonly property color troughTop: dark ? "#09090D" : "#E5E7F0"
-    readonly property color troughBottom: dark ? "#14141B" : "#F3F4FA"
-    readonly property color bevelTop: dark ? "#24242E" : "#FFFFFF"
-    readonly property color bevelBottom: dark ? "#121218" : "#E9EAF2"
-    readonly property color dropShadow: dark ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(0.04, 0.05, 0.12, 0.22)
+    // Compare WCAG contrast against a deep slate and white instead of
+    // guessing from encoded RGB brightness. This picks the stronger label color for any custom accent.
+    function linearChannel(value) {
+        return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+    }
+    function relativeLuminance(value) {
+        return 0.2126 * linearChannel(value.r)
+             + 0.7152 * linearChannel(value.g)
+             + 0.0722 * linearChannel(value.b);
+    }
+    function contrastRatio(first, second) {
+        const firstLuminance = relativeLuminance(first);
+        const secondLuminance = relativeLuminance(second);
+        return (Math.max(firstLuminance, secondLuminance) + 0.05)
+             / (Math.min(firstLuminance, secondLuminance) + 0.05);
+    }
+    readonly property color primaryTextDark: "#11231F"
+    readonly property color primaryTextLight: "#FFFFFF"
+    function primaryTextFor(value) {
+        return contrastRatio(primaryTextDark, value) >= contrastRatio(primaryTextLight, value)
+             ? primaryTextDark : primaryTextLight;
+    }
+    readonly property color primaryText: primaryTextFor(accent)
+    readonly property color primaryTextPressed: primaryTextFor(accentDeep)
+
+    // Liquid-glass material: translucent slate fill, a lifted inner layer,
+    // cool sea-glass sheen and crisp top/bottom specular rims.
+    readonly property color glassSurface: dark ? Qt.rgba(22 / 255, 32 / 255, 40 / 255, 0.72) : Qt.rgba(0.75, 0.72, 0.67, 0.48)
+    readonly property color glassRaised: dark ? Qt.rgba(38 / 255, 52 / 255, 62 / 255, 0.76) : Qt.rgba(0.94, 0.91, 0.87, 0.62)
+    readonly property color glassRail: dark ? Qt.rgba(16 / 255, 23 / 255, 29 / 255, 0.78) : Qt.rgba(0.74, 0.72, 0.68, 0.76)
+    readonly property color glassEdgeTop: dark ? Qt.rgba(0.72, 0.87, 0.85, 0.25) : Qt.rgba(1, 1, 1, 0.72)
+    readonly property color glassEdgeBottom: dark ? Qt.rgba(0, 0, 0, 0.42) : Qt.rgba(0.20, 0.19, 0.17, 0.18)
+    readonly property color glassSheen: dark ? Qt.rgba(0.60, 0.82, 0.80, 0.085) : Qt.rgba(1, 0.96, 0.88, 0.28)
+    readonly property color glassHighlight: dark ? Qt.rgba(0.71, 0.90, 0.86, 0.12) : Qt.rgba(1, 1, 1, 0.46)
+    readonly property color troughTop: dark ? "#0C1217" : "#C7C0B5"
+    readonly property color troughBottom: dark ? "#18232C" : "#DBD4CA"
+    readonly property color bevelTop: dark ? "#293741" : "#EEE8DE"
+    readonly property color bevelBottom: dark ? "#18232C" : "#D1CAC0"
+    readonly property color dropShadow: dark ? Qt.rgba(0.02, 0.05, 0.07, 0.56) : Qt.rgba(0.17, 0.15, 0.12, 0.22)
 
     // Compatibility aliases used by existing editors and the sign-in gate.
     readonly property color neon: accent
     readonly property color neonSoft: Qt.alpha(accent, 0.35)
     readonly property color neonFaint: Qt.alpha(accent, 0.12)
     readonly property color green: ok
-    readonly property color purple: dark ? "#b7a1ff" : "#6354a9"
-    readonly property color blue: dark ? "#8cbbff" : "#325e9c"
-    readonly property color primaryText: (accent.r * 0.299 + accent.g * 0.587 + accent.b * 0.114) > 0.58 ? "#0b2924" : "#ffffff"
+    readonly property color purple: dark ? "#D1B5FF" : "#64428F"
+    readonly property color blue: dark ? "#A7C7FF" : "#315F9D"
     readonly property color logGreen: ok
     readonly property color logRed: danger
     readonly property color logOrange: warn
@@ -79,6 +114,6 @@ QtObject {
             return ("#" + s.substring(3)).toUpperCase();
         if (/^#[0-9a-fA-F]{6}$/.test(s))
             return s.toUpperCase();
-        return "#7C5CFF";
+        return "#4FA393";
     }
 }

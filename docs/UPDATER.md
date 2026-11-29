@@ -54,7 +54,7 @@ which of the two you are on (*signed* / *hash-pinned* / *no SHA-256 yet*).
 
 Nothing has to be running: the bot is not a program you host, it is a token the
 app uses to **read** that channel (View Channel + Read Message History). The
-same bot you use for the sign-in gate works — it only ever reads.
+updater bot is independent of Auth0 sign-in and only ever reads the channel.
 
 ---
 
@@ -241,7 +241,7 @@ blob ships inside the EXE:
 
 ```json
 {
-  "discord": { "...": "unchanged sign-in settings" },
+  "auth0": { "...": "Auth0 sign-in settings from docs/AUTH.md" },
   "updater": {
     "apiBase": "https://discord.com/api/v10",
     "channelId": "1234567890123456789",
@@ -331,28 +331,25 @@ unchanged.
 
 ## 4. One-time Discord setup
 
-1. **Create the bot — or reuse the login one.** The sign-in gate already has a
-   Discord *application*; open that same application in
-   <https://discord.com/developers/applications> → **Bot** → *Reset Token* →
-   copy it. (If the application has no Bot tab yet, *Add Bot* first.) Turn
-   **Public Bot** off. No privileged intents are needed: the app reads the
-   message text and attachments without the *Message Content* intent, and the
-   bot token is only ever used to read one channel.
+1. **Create the updater bot application.** Auth0 is the desktop sign-in
+   provider; it has no Discord application or bot. Open
+   <https://discord.com/developers/applications> and create or choose a separate
+   Discord application for the updater. In **Bot** → *Reset Token*, copy the
+   token (or *Add Bot* if there is no Bot tab yet). Turn **Public Bot** off.
+   No privileged intents are needed: the app reads message text and attachments
+   without the *Message Content* intent, and the bot token is only ever used to
+   read one channel.
 
-   A **user** OAuth login (what the sign-in gate uses) can never read channel
-   history — only a bot token can. Reusing the same application keeps it to one
-   Discord app; a second app works just as well.
+   Auth0 user sign-in cannot read Discord channel history — only a bot token
+   can. Keep the updater's Discord application and credentials separate from the
+   Auth0 Native Application and its public client ID.
 
    **"Private application cannot have a default authorization link"** — Discord
    refuses to save *Public Bot = off* while the app still offers its default
-   install link. Fix it in the same application: **Installation** tab →
+   install link. Fix it in the updater application: **Installation** tab →
    *Install Link* = **None** → Save, then **Bot** tab → *Public Bot* off → Save.
    The hand-written invite URL below keeps working with Install Link = None.
-   If the sign-in gate stops working after that (it uses OAuth2, not the install
-   link), either set the install link back to *Discord Provided Link* and leave
-   *Public Bot* on — a public bot whose token only reads one channel of your
-   server is not a leak of anything — or keep the login app untouched and make a
-   **second application** for the updater.
+   These bot settings do not change Auth0 sign-in.
 2. **Create a channel** in your server, e.g. `#bsi-releases`, and restrict it to
    the members who should see builds. Copy its ID (Discord → *Settings →
    Advanced → Developer Mode*, then right-click the channel → *Copy Channel ID*).
@@ -429,12 +426,12 @@ That is a build-time step, and order matters:
 
 2. **Put the whole `auth.json` in the build.** The workflows read the
    `ZLP_AUTH_JSON` repository secret at configure time and bake it into the EXE
-   as `:/bsic_auth/auth.json`. It must be the complete file — `discord` **and**
+   as `:/bsic_auth/auth.json`. It must be the complete file — `auth0` **and**
    `updater`:
 
    ```json
    {
-     "discord": { "...": "your sign-in settings" },
+     "auth0": { "...": "your Auth0 sign-in settings" },
      "updater": {
        "apiBase": "https://discord.com/api/v10",
        "channelId": "1…………………………………………",

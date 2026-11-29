@@ -62,7 +62,7 @@ public:
 
     // ---- sign-in gate (the Premium-Optimizer rule: the renderer is not the
     //      gate) ----
-    // While an AuthManager is attached and the Discord sign-in has not been
+    // While an AuthManager is attached and Auth0 sign-in has not been
     // verified, every action below refuses to run. Tests and the CLI build
     // Backend without an AuthManager and stay ungated.
     void setAuthManager(AuthManager *auth);
@@ -326,7 +326,8 @@ signals:
 
 private:
     void invalidatePlayerAnalysis();
-    QVariantMap runBackground(const std::function<QVariantMap(Backend &)> &operation);
+    QVariantMap runBackground(const std::function<QVariantMap(Backend &)> &operation,
+                              bool notifyWorkspaceChanged = true);
     void copyPatchState(const Backend &source);
     bool m_busy = false;
     bool m_backgroundWorker = false;

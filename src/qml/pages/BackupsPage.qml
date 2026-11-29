@@ -7,6 +7,24 @@ Item {
     id: page
     signal notify(string message)
     property var entries: []
+
+    function refreshSnapshots(showStatus) {
+        const response = backend.workspace("history", {});
+        page.entries = response.entries || [];
+        if (showStatus !== false)
+            page.notify(response.msg || "");
+    }
+
+    function restoreSelectedSnapshot() {
+        const entry = page.entries[selection.currentIndex];
+        if (!entry || backend.busy)
+            return;
+        const response = backend.workspace("restore", { id: entry.id });
+        if (response.ok)
+            page.refreshSnapshots(false);
+        page.notify(response.msg || "");
+    }
+
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 24; spacing: 14
         Label { text: qsTr("Backups / Recovery"); color: Theme.text; font.family: Theme.headingFont; font.pixelSize: 26; font.bold: true }
@@ -17,7 +35,7 @@ Item {
                 anchors.fill: parent; spacing: 12
                 RowLayout {
                     Layout.fillWidth: true; spacing: 10
-                    ActionButton { text: qsTr("Refresh snapshots"); enabled: !backend.busy; onClicked: { const r = backend.workspace("history", {}); page.entries = r.entries || []; page.notify(r.msg || ""); } }
+                    ActionButton { text: qsTr("Refresh snapshots"); enabled: !backend.busy; onClicked: page.refreshSnapshots() }
                     StudioComboBox { id: selection; Layout.fillWidth: true; model: page.entries; textRole: "id" }
                     ActionButton { text: qsTr("Restore selected snapshot…"); accent: true; enabled: selection.currentIndex >= 0 && !backend.busy; onClicked: confirmRestore.open() }
                 }
@@ -30,6 +48,6 @@ Item {
     Dialog {
         id: confirmRestore; anchors.centerIn: parent; modal: true; title: qsTr("Restore verified snapshot?")
         standardButtons: Dialog.Ok | Dialog.Cancel
-        onAccepted: { const entry = page.entries[selection.currentIndex]; if (entry) { const r = backend.workspace("restore", {id: entry.id}); page.notify(r.msg || ""); } }
+        onAccepted: page.restoreSelectedSnapshot()
     }
 }

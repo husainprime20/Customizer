@@ -13,8 +13,8 @@ AbstractButton {
     background: Rectangle {
         radius: width / 2
         gradient: Gradient {
-            GradientStop { position: 0.0; color: control.filled ? (control.down ? "#d8d8e4" : "#ffffff") : (control.down ? Theme.troughTop : Theme.bevelTop) }
-            GradientStop { position: 1.0; color: control.filled ? (control.down ? "#bcbcc9" : "#e3e3ec") : (control.down ? Theme.troughBottom : Theme.bevelBottom) }
+            GradientStop { position: 0.0; color: control.filled ? (control.down ? "#d8d8e4" : "#ffffff") : (control.down ? Theme.troughTop : Theme.glassRaised) }
+            GradientStop { position: 1.0; color: control.filled ? (control.down ? "#bcbcc9" : "#e3e3ec") : (control.down ? Theme.troughBottom : Theme.glassSurface) }
         }
         border.color: control.activeFocus ? Theme.accent : control.filled ? Qt.rgba(1, 1, 1, 0.45) : control.hovered ? Theme.hoverBorder : Theme.borderStrong
         Behavior on border.color { ColorAnimation { duration: Theme.motionDuration } }

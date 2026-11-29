@@ -42,9 +42,10 @@ console.log(`PASS: ${new Set(commands).size} bridge commands covered by native l
 const workflow = read('.github/workflows/chromium.yml');
 assert.ok(workflow.includes('ZLP_AUTH_JSON: ${{ secrets.ZLP_AUTH_JSON || secrets.BSIC_AUTH_JSON }}'));
 assert.ok(workflow.includes('-DBSI_REQUIRE_EMBEDDED_AUTH=ON'));
-assert.ok(test.includes('const bool policyReady = auth.configured() && config.roleGateConfigured()'));
-assert.ok(test.includes('!AuthManager::embeddedAuthJson().isEmpty() && config.clientSecret.isEmpty()'));
-console.log('PASS: Chromium bundle embeds and verifies its locked Discord public-client policy.');
+assert.ok(test.includes('const bool policyReady = auth.configured() && !config.domain.isEmpty()'));
+assert.ok(test.includes('(!config.allowedSubjects.isEmpty() || !config.allowedEmails.isEmpty())'));
+assert.ok(test.includes('!AuthManager::embeddedAuthJson().isEmpty()'));
+console.log('PASS: Chromium bundle embeds and verifies its locked Auth0 public-client policy.');
 
 const shell = read('src/chromium/ChromiumMain.qml');
 assert.ok(shell.includes('Qt.callLater(function()'), 'Unwind native calls before destroying the renderer on sign-out');
@@ -55,8 +56,8 @@ assert.ok(bridge.includes('8 * 1024 * 1024'), 'Inline resource previews must be 
 for (const asset of ['icon.png', 'fonts/manrope-latin.woff2', 'fonts/plus-jakarta-sans-latin.woff2']) {
   assert.ok(cmake.includes('src/web/' + asset), 'Missing embedded reference asset: ' + asset);
 }
-assert.ok(read('src/main.cpp').includes('const bool chromiumUi = args.contains(QStringLiteral("--web-ui")) && !args.contains(QStringLiteral("--native-ui"))'));
-console.log('PASS: optional Chromium workspace, local assets, bounded previews, exception boundary and renderer recovery guards.');
+assert.ok(read('src/main.cpp').includes('const bool chromiumUi = !args.contains(QStringLiteral("--native-ui"))'));
+console.log('PASS: Qt WebEngine workspace, local assets, bounded previews, exception boundary and renderer recovery guards.');
 
 const nativeShell = read('src/qml/Main.qml');
 const settingsPanel = read('src/qml/components/SettingsPanel.qml');
@@ -79,11 +80,14 @@ assert.ok(debloatPage.includes('objectName: "debloatModeTabs"') && debloatPage.i
 assert.ok(debloatPage.includes('page.mode = 1;') && debloatPage.includes('RootVhdBrowser {'), 'Opening an image switches directly to its file manager');
 assert.ok(settingsPanel.includes('panel.dragOffsetX') && settingsPanel.includes('panel.dragOffsetY'), 'Settings dragging updates bounded panel offsets');
 assert.ok(!nativeShell.includes('WebEngineView'), 'Normal app must not switch between duplicated editor implementations');
-assert.ok(read('src/main.cpp').includes('const bool chromiumUi = args.contains(QStringLiteral("--web-ui")) && !args.contains(QStringLiteral("--native-ui"))'));
+assert.ok(read('src/main.cpp').includes('const bool chromiumUi = !args.contains(QStringLiteral("--native-ui"))'));
 console.log('PASS: native shell retains eleven feature editors; Appearance, Updates and About are single-instance settings tabs with drag support.');
 
-// 4.0.1 ships the native QML frontend. Legacy Chromium stays explicitly opt-in.
-assert.ok(read('.github/workflows/release.yml').includes('-DBSI_CHROMIUM_UI=OFF'));
+// 4.0.1 ships the Qt WebEngine workspace; native QML stays available for recovery.
+assert.ok(read('CMakeLists.txt').includes('option(BSI_CHROMIUM_UI "Build the Qt WebEngine Chromium workspace" ON)'));
+const releaseWorkflow = read('.github/workflows/release.yml');
+assert.ok(releaseWorkflow.includes('-DBSI_CHROMIUM_UI=ON'));
+assert.ok(releaseWorkflow.includes('modules: qtmultimedia qtwebengine qtwebchannel qtpositioning qtserialport'), 'The release installs Qt WebEngine and its packaged runtime dependencies');
 assert.ok(read('scripts/Build-SingleExe.ps1').includes("src/chromium"));
 assert.ok(read('scripts/Test-SingleExe.ps1').includes('--chromium-runtime-test'));
 assert.ok(read('src/web/app.js').includes("['Debloat & Android'"));
@@ -94,10 +98,10 @@ for (const operation of ['sidebar-read','sidebar-apply','debloat-read','debloat-
 assert.ok(read('src/chromium/ChromiumMain.qml').includes('MediaPlayer {'));
 assert.ok(read('src/web/editors.js').includes("'video-play'"));
 assert.ok(read('src/web/transport.js').includes('videoStatus'));
-console.log('PASS: native default packaging, optional Chromium maintenance area and original Qt decoder control contracts.');
+console.log('PASS: Chromium-default packaging, native recovery area and original Qt decoder control contracts.');
 const webApp = read('src/web/app.js'), webHtml = read('src/web/index.html');
 assert.ok(!webHtml.includes('id="cmd"') && !webApp.includes("$('#cmd')"), 'Chromium shell must not duplicate navigation in a quick-link strip');
-assert.ok(webApp.includes("['CUSTOMIZE', [1, 2, 3, 4, 5, 6]]") && webApp.includes('nav-group-label') && webApp.includes('nav-label'), 'Chromium destinations are visibly grouped and labeled');
+assert.ok(webApp.includes("['PLAYER TOOLS', [1, 2, 3, 4, 5, 6]]") && webApp.includes('nav-group-label') && webApp.includes('nav-label'), 'Chromium destinations are visibly grouped and labeled');
 assert.ok(webApp.includes("filter = ''; kind = 0; offset = 0") && webApp.includes("$('#resource-kind').value = '0'"), 'Every fresh Resources scan returns to All files');
 assert.ok(webApp.includes('visual assets shown first') && webApp.includes('svg\\+xml') && webApp.includes('resource-thumb'), 'All files prioritizes image/SVG entries and renders bounded row thumbnails');
 assert.ok(webApp.includes('hasPreview'), 'Selected SVG has a large preview beside editable source');
@@ -123,7 +127,7 @@ const webMaintenance = read('src/web/maintenance.js');
 assert.ok(webMaintenance.includes('data-maint-tab') && webMaintenance.includes('Root image file manager') && webMaintenance.includes('disk-manager') && webMaintenance.includes('disk-breadcrumbs'), 'Debloat modes are grouped and Root disk browsing uses a file-manager layout');
 assert.ok(webMaintenance.includes("disk?.writable") && webApp.includes("el.dataset.locked === 'true'"), 'Disk writes remain visibly gated by native writable status');
 const webStyles = read('src/web/styles.css');
-assert.ok(webStyles.includes('transition:width .22s ease .5s') && !webHtml.includes('UI by @Floatz4Ever'), 'Chromium sidebar collapses to icons and removes the visible credit');
+assert.ok(webStyles.includes('--nav-width:256px') && webStyles.includes('flex-direction:column') && !webHtml.includes('UI by @Floatz4Ever'), 'Chromium uses a permanently labelled vertical rail and removes the visible credit');
 assert.ok(webStyles.includes('#stage{position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0}') && !webApp.includes('innerWidth / 1480'), 'Chromium uses responsive layout instead of shrinking all UI to fit a fixed design canvas');
 assert.ok(webStyles.includes('.disk-open-controls{grid-template-columns:minmax(0,1fr)}') && webStyles.includes('#toast[data-kind="warning"]'), 'Compact disk controls stack and partial boot results are visually distinguished');
 assert.ok(webHtml.includes('id="settings-dialog"') && webHtml.includes('data-settings-tab="appearance"') && webApp.includes('settingsDrag = {') && webApp.includes("index === 8) { openSettings('appearance')"), 'Chromium settings is a movable dialog with top-level Appearance, Updates and About tabs');
@@ -149,3 +153,9 @@ console.log('PASS: Chromium shell, Resources, Player Interface, Root image manag
 
 assert.ok(bootDispatch.includes('text("startupText")'), 'boot message is sent through the native bridge');
 assert.ok(bootPatcher.includes('startupText.toHtmlEscaped()') && bootPatcher.includes('qmlStringLiteral(startupText)') && bootPatcher.includes('textFormat: Text.PlainText'), 'boot message is escaped for HTML and QML and rendered as plain text');
+const webEffects = read('src/web/effects.js');
+assert.ok(webStyles.includes('--a:79,163,147') && webStyles.includes('--bg0:#111820') && webStyles.includes('--accent-highlight:182,222,215'), 'Chromium defaults use the slate-and-sea-glass palette');
+assert.ok(webStyles.includes('.overview-dot') && webStyles.includes('rgba(var(--accent-highlight),.11)') && webStyles.includes('--bg0:#E0DAD0'), 'Chromium keeps warm stone light surfaces and restrained glass highlights');
+assert.ok(webApp.includes("const defaultAccent = '#4FA393'") && webApp.includes('accentForeground(rgb)') && webApp.includes("'#11231F'") && webApp.includes('WORKSPACE OVERVIEW') && !webApp.includes('#9ce9c1'), 'Chromium appearance defaults and contrast remain coherent across themes');
+assert.ok(webEffects.includes("'#4FA393'") && webEffects.includes("'#457E93'"), 'Chromium accent swatches include the slate-and-sea-glass options');
+console.log('PASS: native and Chromium renderers share the Aegean Slate palette, contrast handling and warm surfaces.');

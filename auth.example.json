@@ -1,42 +1,28 @@
 {
   "_readme": [
-    "BSI Customizer sign-in configuration template - the only version of this file",
-    "that is committed. For development builds, copy it to auth.json next to the EXE",
-    "(or point BSIC_AUTH_FILE at it) and fill it in; never commit the filled-in copy.",
-    "Official release builds use the embedded policy and ignore local auth overrides.",
-    "When a Discord role gate is configured, it is mandatory on every login:",
-    "the current member roles must grant access; allowUsers cannot bypass it.",
-    "discord.allowUsers is used only when no role gate is configured.",
-    "The role gate uses GET /users/@me/guilds/{guildId}/member, which needs the",
-    "guilds.members.read scope (added automatically when a role gate is configured,",
-    "so the identify-only scope below is enough).",
-    "discord.clientSecret is OPTIONAL for the public PKCE client.",
-    "Release builds require it to be empty because secrets in EXEs are extractable.",
-    "Configure Discord as a public client, or put confidential token exchange on a server.",
-    "The whole file can also be baked into the build from the ZLP_AUTH_JSON secret",
-    "(or passed as the ZLP_AUTH_JSON env blob) - see _embed below.",
-    "The optional `updater` object below makes the app self-update from a",
-    "Discord releases channel (the repository is private, so GitHub Releases",
-    "cannot be read by a shipped EXE). See docs/UPDATER.md; leave it empty",
-    "and the app simply has no self-updater."
+    "BSI Customizer sign-in configuration template. Copy this to auth.json next to the EXE",
+    "(or point BSIC_AUTH_FILE at it) and fill in the Auth0 values; never commit the filled copy.",
+    "Official release builds use the embedded Auth0 policy and ignore local auth overrides.",
+    "The Auth0 object must identify a Native Application and have at least one access allowlist",
+    "entry: allowedSubjects (Auth0 sub values) or allowedEmails (verified email addresses).",
+    "This desktop app is a public OAuth client using Authorization Code + PKCE; never add",
+    "an Auth0 client secret to the app or embed one in the executable.",
+    "Enable the Refresh Token grant / offline_access for seamless session revalidation.",
+    "Register the exact callback URI shown below as an Allowed Callback URL in Auth0.",
+    "The whole file can be baked into the build from the ZLP_AUTH_JSON secret; see docs/AUTH.md.",
+    "The optional updater object is separate from sign-in and continues to use the configured",
+    "Discord releases channel. Leave it empty to disable the self-updater. See docs/UPDATER.md."
   ],
-  "discord": {
+  "auth0": {
+    "domain": "YOUR_TENANT_REGION.auth0.com",
     "clientId": "",
-    "clientSecret": "",
-    "scope": "identify",
+    "scope": "openid profile email offline_access",
+    "connection": "",
     "redirectPort": 43713,
-    "allowUsers": [
-      "PUT_YOUR_DISCORD_USER_ID_HERE"
-    ],
-    "guildId": "",
-    "requiredTier": "",
-    "roles": {
-      "PUT_A_ROLE_ID_HERE": {
-        "tier": "Dev",
-        "label": "Dev"
-      }
-    },
-    "inviteUrl": ""
+    "allowedSubjects": [],
+    "allowedEmails": [
+      "you@example.com"
+    ]
   },
   "session": {
     "rememberMe": true
@@ -45,28 +31,25 @@
     "files": [
       "BSIC_AUTH_FILE=/absolute/path/to/auth.json"
     ],
-    "discord": [
-      "BSIC_DISCORD_CLIENT_ID",
-      "BSIC_DISCORD_CLIENT_SECRET",
-      "BSIC_DISCORD_SCOPE",
-      "BSIC_DISCORD_REDIRECT_PORT",
-      "BSIC_DISCORD_ALLOW_USERS  (comma/semicolon separated user IDs)",
-      "BSIC_DISCORD_GUILD_ID",
-      "BSIC_DISCORD_REQUIRED_TIER",
-      "BSIC_DISCORD_INVITE  (discord.roles comes from the file/blob)"
+    "auth0": [
+      "BSIC_AUTH0_DOMAIN",
+      "BSIC_AUTH0_CLIENT_ID",
+      "BSIC_AUTH0_ALLOWED_SUBJECTS  (comma/semicolon separated Auth0 sub values)",
+      "BSIC_AUTH0_ALLOWED_EMAILS  (comma/semicolon separated verified email addresses)",
+      "BSIC_AUTH0_REDIRECT_PORT",
+      "BSIC_AUTH0_SCOPE",
+      "BSIC_AUTH0_CONNECTION  (optional Auth0 connection name)"
     ],
-    "discord_portal": [
-      "Add a redirect URI in the Discord developer portal that matches exactly:",
-      "http://127.0.0.1:43713/auth/discord/callback",
-      "Scheme, host, port and path all have to match, and 127.0.0.1 is used",
-      "instead of localhost on purpose (localhost may resolve to ::1)."
+    "auth0_dashboard": [
+      "Create a Native Application in Auth0 and register this exact callback URL:",
+      "http://127.0.0.1:43713/auth/auth0/callback",
+      "Enable the Refresh Token grant / offline_access for saved-session checks."
     ],
     "_embed": [
-      "ZLP_AUTH_JSON (repository secret) = this whole auth.json as one blob,",
-      "embedded by GitHub Actions. The release workflow requires this secret",
-      "and ignores local auth.json / environment overrides for Discord policy.",
-      "Development builds without BSI_REQUIRE_EMBEDDED_AUTH accept local config",
-      "and env overrides; see docs/AUTH.md."
+      "ZLP_AUTH_JSON (repository secret) = this whole auth.json blob,",
+      "embedded by GitHub Actions. Release builds require it and lock the Auth0 policy,",
+      "so users cannot replace the baked client ID or allowlist with a sidecar config.",
+      "Development builds without BSI_REQUIRE_EMBEDDED_AUTH accept local config and env overrides."
     ],
     "updater": [
       "BSIC_UPDATE_CHANNEL_ID",

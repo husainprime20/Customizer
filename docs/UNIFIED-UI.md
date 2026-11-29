@@ -3,16 +3,26 @@
 ## Normal entry point
 
 The Windows portable/installer workflow now builds with `BSI_CHROMIUM_UI=ON`.
-Double-clicking that build opens `ChromiumMain.qml`: the existing native Discord
+Double-clicking that build opens `ChromiumMain.qml`: the existing native Auth0
 login gate followed by the **actual HTML/CSS/JavaScript workspace**. The supplied
 `gemini-code-1793470243134.html` is the presentation reference, not a Python bridge
 or a replacement EXE patcher. Its original concept credit is retained.
 
-This supersedes the previous native-QML approximation. The HTML frontend has the
-glass shell, local Manrope/Jakarta fonts, hover/transitions, profile menu, custom
-HSV/HEX picker, styled asynchronous confirmation dialogs, page-entry animation,
-and delayed minimize/close effects. Reduced-motion preference is respected.
-Layout and controls may differ to accommodate BSI's original workflows safely.
+This supersedes the previous native-QML approximation. The Chromium shell is a
+professional desktop workbench rather than a palette-only reskin: its permanent
+vertical sidebar keeps every destination labelled and grouped; the compact
+window header exposes current-page context, target selection and Qt window
+controls; the overview prioritizes common tasks, truthful target state and
+recent activity. The layout stacks cleanly at compact widths without shrinking
+text or hiding navigation labels.
+
+The HTML and native frontends share the Aegean Slate palette and restrained
+liquid-glass surfaces: deep blue-slate in dark mode and warm mineral stone in
+light mode. Nucleo Glass icons are bundled locally for navigation and settings;
+their source package and license link are documented beside the SVG subset. The HTML shell
+also retains local Manrope/Jakarta fonts, profile menu, custom HSV/HEX picker,
+styled asynchronous confirmations, and reduced-motion handling. Layout and
+controls may differ to accommodate BSI's original workflows safely.
 
 There are no ordinary “full native editor” buttons inside the feature forms.
 `--native-ui` and the renderer-crash recovery button remain explicit emergency
@@ -61,7 +71,7 @@ emulator's playback; there is no automatic encoder/converter.
   validation, backups, capacity checks and recovery journals remain authoritative.
 - Renderer crashes never automatically retry a write. Inspect the target and
   backup before retrying an interrupted operation.
-- A disconnected browser preview cannot patch files or bypass Discord login.
+- A disconnected browser preview cannot patch files or bypass Auth0 login.
 
 ## Packaging and verification
 
@@ -76,5 +86,5 @@ publishes a public release.
 Automated browser tests use **test-only mock transport**, checking request
 arguments and UI behavior; they are not authenticated C++ engine end-to-end
 certification. Native engine fixtures and Windows deployment tests remain
-separate. Real Discord OAuth and every emulator version still require target-PC
+separate. Real Auth0 OAuth and every emulator version still require target-PC
 verification. See [CHROMIUM-UI.md](CHROMIUM-UI.md) for the bridge/security design.

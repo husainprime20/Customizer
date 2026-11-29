@@ -6,7 +6,7 @@ Item {
     id: button
 
     property string label
-    property string iconPath    // raw SVG inner markup from Icons.js
+    property string iconPath    // Nucleo resource token or inline SVG from Icons.js
     property bool active: false
 
     signal clicked()
@@ -41,26 +41,26 @@ Item {
             anchors.fill: parent
             radius: 7
             color: "transparent"
-            border.width: button.activeFocus ? 1 : 0
-            border.color: Theme.accent
+            border.width: button.activeFocus || button.active || hoverArea.containsMouse ? 1 : 0
+            border.color: button.activeFocus ? Theme.accent
+                          : button.active ? Theme.borderStrong : Theme.hoverBorder
 
             gradient: Gradient {
                 GradientStop {
                     position: 0
-                    color: button.active ? Theme.bevelTop
-                           : hoverArea.containsMouse ? Qt.rgba(1,1,1,0.07) : "transparent"
+                    color: button.active ? Theme.glassRaised
+                           : hoverArea.containsMouse ? Qt.tint(Theme.glassRaised, Theme.hoverFill) : "transparent"
                 }
                 GradientStop {
                     position: 1
-                    color: button.active ? Theme.bevelBottom
-                           : hoverArea.containsMouse ? Qt.rgba(0,0,0,0.12) : "transparent"
+                    color: button.active ? Theme.glassSurface
+                           : hoverArea.containsMouse ? Qt.tint(Theme.glassSurface, Theme.hoverFill) : "transparent"
                 }
             }
-            Behavior on gradient.stops { ColorAnimation { duration: Theme.motionDuration } }
 
-            // Top specular rim — visible only when active
+            // Top specular rim — visible on selected and hovered glass.
             Rectangle {
-                visible: button.active
+                visible: button.active || hoverArea.containsMouse
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right

@@ -18,11 +18,12 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QSG_RHI_BACKEND", "software")
-from PySide6.QtCore import QObject, QUrl, QCoreApplication, QEvent, QMetaObject, QPoint, QPointF, QRectF, Qt
+from PySide6.QtCore import QObject, QUrl, QCoreApplication, QEvent, QMetaObject, QPoint, QPointF, QRectF, QResource, Qt
 from PySide6.QtGui import QGuiApplication, QWindow
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
+from nucleo_resource_fixture import register_nucleo_resources
 
 if os.environ.get("GITHUB_ACTIONS"):
     def report_failure(kind, value, trace):
@@ -62,6 +63,7 @@ PANEL_STATE = {
 }
 
 with tempfile.TemporaryDirectory() as directory:
+    nucleo_resources = register_nucleo_resources(directory)
     module = Path(directory) / "BSICustomizer"
     shutil.copytree(source, module)
     entries = ["module BSICustomizer", "singleton Theme 1.0 Theme.qml"]
@@ -158,6 +160,7 @@ QtObject {
     // Mirrors the real patcher's answers: normally ok, but a player patched by
     // an older run with a damaged snapshot is refused until its backup returns.
     property bool recoveryBlocked: false
+    property bool restoreBlocked: false
     function applySettingsPanelRebuild(enabled) {
         calls = calls.concat(["applySettingsPanelRebuild:" + enabled]);
         if (recoveryBlocked)
@@ -168,6 +171,8 @@ QtObject {
     }
     function restoreBackup(path) {
         calls = calls.concat(["restoreBackup:" + path]);
+        if (restoreBlocked)
+            return {ok: false, msg: "The backup could not be committed; the current file was left untouched."};
         recoveryBlocked = false;
         return {ok: true, msg: "Restored from backup."};
     }
@@ -389,6 +394,24 @@ Window {
     QTest.qWait(100)
     assert page.property("panelNeedsBackup"), "a blocked apply must surface the backup path"
     assert hint.property("visible"), "the backup hint must show when the snapshot is unusable"
+    backend.setProperty("restoreBlocked", True)
+    assert QMetaObject.invokeMethod(page, "restoreStockBackup")
+    QTest.qWait(50)
+    assert page.property("panelNeedsBackup") and hint.property("visible"), \
+        "a failed backup restore must keep the recovery hint visible"
+    assert backend.property("recoveryBlocked"), "failed restore must not clear the simulated damaged recovery state"
+    backend.setProperty("restoreBlocked", False)
+    assert QMetaObject.invokeMethod(page, "restoreStockBackup")
+    QTest.qWait(100)
+    assert not page.property("panelNeedsBackup") and not hint.property("visible"), \
+        "a successful backup restore must clear the recovery hint and refresh the UI"
+    assert not backend.property("recoveryBlocked"), "successful restore returns the mock to the stock state"
+
+    backend.setProperty("recoveryBlocked", True)
+    QMetaObject.invokeMethod(page, "applyPanel",
+                             __import__("PySide6.QtCore", fromlist=["Q_ARG"]).Q_ARG("QVariant", True))
+    QTest.qWait(80)
+    assert page.property("panelNeedsBackup") and hint.property("visible")
     backend.setProperty("recoveryBlocked", False)
     QMetaObject.invokeMethod(page, "applyPanel",
                              __import__("PySide6.QtCore", fromlist=["Q_ARG"]).Q_ARG("QVariant", True))
@@ -536,10 +559,9 @@ QtObject {
     property bool progressIndeterminate: false
     property string note: ""
     property string noteKind: ""
-    property string inviteUrl: ""
     property string setupHint: ""
     function signOut() { authorized = false; }
-    function startDiscord() { return {Manual: true}; }
+    function startAuth0() { return {Manual: true}; }
     function continueSaved() {}
     function completeManual(value) {}
     function forgetSaved() {}
@@ -698,5 +720,6 @@ QtObject {
     engine = None
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     QTest.qWait(1)
+    assert QResource.unregisterResource(str(nucleo_resources))
     print("PASS: real native variable About add/type/remove/custom-icon/save/empty-reload controls; Player-interface page; Settings-panel rebuild tab renders player "
           "state, previews pack/default overrides and drives profile save/apply/restore, cleanup Settings-access migration and one combined title-details removal")

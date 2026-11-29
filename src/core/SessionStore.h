@@ -5,7 +5,7 @@
 #include <QVariantMap>
 
 /**
- * SessionStore — the local "remember me" side of the Discord sign-in gate.
+ * SessionStore — the local "remember me" side of the Auth0 sign-in gate.
  *
  * Ported 1:1 from Premium-Optimizer's LicenseStore session layer:
  *  - the session is an HMAC-signed envelope (base64url payload + signature),
@@ -14,7 +14,7 @@
  *  - the envelope carries this PC's machine id, so editing or copying the file
  *    to another computer invalidates it;
  *  - a saved identity alone never opens the gate; AuthManager must refresh the
- *    Discord credential and re-check the current allowlist/role on every launch;
+ *    Auth0 credential and re-check the current subject/email allowlist on every launch;
  *  - the OAuth refresh token is stored separately using the operating system's
  *    per-user credential protection (DPAPI on Windows), never as plaintext.
  *
@@ -38,7 +38,7 @@ public:
     /** True when a readable, correctly signed session for THIS PC exists. */
     bool hasSaved() const { return !m_identity.isEmpty(); }
 
-    /** The stored Discord identity ({Id, Username, DisplayName, AvatarUrl, ...}). */
+    /** The stored Auth0 identity ({Id, Subject, Username, DisplayName, AvatarUrl, ...}). */
     QVariantMap identity() const { return m_identity; }
     /** ISO timestamp of the sign-in that wrote the session. */
     QString signedInAt() const { return m_signedInAt; }

@@ -7,11 +7,12 @@ import tempfile
 from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QSG_RHI_BACKEND", "software")
-from PySide6.QtCore import QObject, QUrl, QMetaObject, Q_ARG
+from PySide6.QtCore import QObject, QUrl, QMetaObject, Q_ARG, QResource
 from PySide6.QtGui import QGuiApplication, QWindow, QFontDatabase, QFont
 from PySide6.QtQuick import QQuickWindow, QQuickItem
 from PySide6.QtQml import QQmlEngine, QQmlComponent
 from PySide6.QtTest import QTest
+from nucleo_resource_fixture import register_nucleo_resources
 app=QGuiApplication([])
 source=Path(__file__).resolve().parents[1]/"src/qml"
 for name in ("Inter.ttf", "JetBrainsMono.ttf"):
@@ -20,6 +21,7 @@ app.setFont(QFont("Inter"))
 screenshots=Path(os.environ["BSI_UI_SCREENSHOT_DIR"]) if os.environ.get("BSI_UI_SCREENSHOT_DIR") else None
 if screenshots: screenshots.mkdir(parents=True,exist_ok=True)
 with tempfile.TemporaryDirectory() as temp:
+    nucleo_resources=register_nucleo_resources(temp)
     module=Path(temp)/"BSICustomizer";shutil.copytree(source,module)
     lines=["module BSICustomizer","singleton Theme 1.0 Theme.qml"]
     lines += [f"{p.stem} 1.0 {p.relative_to(module).as_posix()}" for p in module.rglob("*.qml") if p.name!="Theme.qml"]
@@ -69,9 +71,8 @@ QtObject {
  property bool progressIndeterminate: false
  property string note: ""
  property string noteKind: ""
- property string inviteUrl: ""
  property string setupHint: ""
- function startDiscord() { return {Manual:true}; }
+ function startAuth0() { return {Manual:true}; }
  function continueSaved() {}
  function completeManual(value) {}
  function forgetSaved() {}
@@ -148,7 +149,7 @@ Window {
     for w,h in [(1100,720),(1420,920),(980,640)]:
         window.resize(w,h);QTest.qWait(50)
     QMetaObject.invokeMethod(window,"showLogin");QTest.qWait(50)
-    assert named("nativeDiscordLogin") is not None
+    assert named("nativeAuth0Login") is not None
     assert not errors,errors
     # Full production shell with mock services: no production auth bypass.
     # Only the fixture Auth QtObject changes. All real C++ engines are tested separately.
@@ -234,4 +235,5 @@ Window {
     assert not errors,errors
     # Avoid leaving QML contexts bound to dead Python objects during teardown.
     window.close();objects.clear();engine.deleteLater();QTest.qWait(10)
+    assert QResource.unregisterResource(str(nucleo_resources))
 print("PASS: native bento/inspector, editable retained drafts, safe staging, resize, login, lazy locked/authenticated shell, responsive busy navigation and sign-out teardown")

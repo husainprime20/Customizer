@@ -9,13 +9,16 @@ for(let i=0;i<6;i++) {
  p.name='My custom name';p.radius=19;assert.equal(ctx.create(i).name,ctx.packs[i].name,'drafts must not mutate the catalog');
 }
 const icons={};vm.createContext(icons);vm.runInContext(read('src/qml/Icons.js').replace('.pragma library',''),icons);
-const a=decodeURIComponent(icons.icon(icons.dashboard,'#aabbcc','line'));
-const b=decodeURIComponent(icons.icon(icons.dashboard,'#aabbcc','bold'));
+assert.equal(icons.dashboard,'$nucleo:grid');
+assert.equal(icons.icon(icons.dashboard,'#aabbcc'),'qrc:/qt/qml/BSICustomizer/nucleo-glass/grid.svg');
+const a=decodeURIComponent(icons.icon("<path d='M1 1'/>",'#aabbcc','line'));
+const b=decodeURIComponent(icons.icon("<path d='M1 1'/>",'#aabbcc','bold'));
 assert.ok(a.includes("stroke-width='1.7'"));assert.ok(b.includes("stroke-width='2.8'"));assert.notEqual(a,b);
+assert.equal(icons.icon('$nucleo:bad/name','#fff'),'');
 const cmake=read('CMakeLists.txt'),main=read('src/main.cpp'),qml=read('src/qml/pages/AddonsPage.qml');
-assert.ok(cmake.includes('VERSION 4.0.1'));assert.ok(cmake.includes('"Build optional legacy Chromium workspace" OFF'));
-assert.ok(main.includes('args.contains(QStringLiteral("--web-ui")) && !args.contains(QStringLiteral("--native-ui"))'));
-assert.ok(read('.github/workflows/release.yml').includes('-DBSI_CHROMIUM_UI=OFF'));
+assert.ok(cmake.includes('VERSION 4.0.1'));assert.ok(cmake.includes('"Build the Qt WebEngine Chromium workspace" ON'));
+assert.ok(main.includes('!args.contains(QStringLiteral("--native-ui"))'));
+assert.ok(read('.github/workflows/release.yml').includes('-DBSI_CHROMIUM_UI=ON'));
 for(const name of ['SkinProfiles.cpp','SkinPreview.qml','SkinCatalog.js'])assert.ok(cmake.includes(name));
 assert.ok(qml.includes('onExePathChanged'));assert.ok(!qml.includes('onPathsChanged'));
 for(const action of ['skin-save','skin-load','queue-skin','dry-run','apply'])assert.ok(qml.includes('"'+action+'"'));
@@ -28,8 +31,8 @@ assert.ok(qml.includes('Deploy player GUI components and icon families'));
 assert.ok(ctx.create(0).playerUi);
 assert.ok(qml.includes('skin-plan'));
 assert.ok(read('src/core/PlayerSkinCompiler.cpp').includes('No palette-only success was staged'));
-const login=read('src/qml/LoginGate.qml');for(const call of ['auth.startDiscord()','auth.continueSaved()','auth.completeManual(','auth.forgetSaved()']) assert.ok(login.includes(call));
-assert.ok(!login.includes('authorized = true'));assert.ok(read('src/qml/Theme.qml').includes('JetBrains Mono'));assert.ok(read('src/qml/Theme.qml').includes('Inter'));
+const login=read('src/qml/LoginGate.qml');for(const call of ['auth.startAuth0()','auth.continueSaved()','auth.completeManual(','auth.forgetSaved()']) assert.ok(login.includes(call));
+assert.ok(!login.includes('authorized = true'));assert.ok(login.includes('tint: Theme.accent'),'login artwork follows the selected accent');assert.ok(read('src/qml/Theme.qml').includes('JetBrains Mono'));assert.ok(read('src/qml/Theme.qml').includes('Inter'));
 console.log('PASS: native 4.0.1 defaults, six independent editable drafts, icon variants, authorization/manual callback retention, explicit mapping guard and stale-plan invalidation.');
 
 const shell=read('src/qml/Main.qml'),lazy=read('src/qml/components/LazyFeature.qml');
@@ -42,20 +45,21 @@ assert.ok(!read('src/qml/pages/UiPage.qml').includes('Component.onCompleted: rel
 assert.ok(!read('src/qml/pages/ThemePage.qml').includes('page.reload();\n    }'));
 assert.ok(!read('src/qml/components/CollectionCard.qml').includes('scale:'));
 assert.ok(read('src/qml/components/CollectionCard.qml').includes('y: card.lifted ? -2 : 0'));
-for(const token of ['#0A0A0E','#111116','#17171D','#7C5CFF','#C8E86A']) assert.ok(read('src/qml/Theme.qml').includes(token));
+for(const token of ['#111820','#E0DAD0','#4FA393','#B6DED7']) assert.ok(read('src/qml/Theme.qml').includes(token));
+assert.ok(read('src/qml/Theme.qml').includes('property color card: glassSurface') && read('src/qml/Theme.qml').includes('property color raised: glassRaised'), 'semantic page surfaces reuse the translucent glass materials');
 assert.ok(qml.includes('selectedDesignInspector') && qml.includes('collectionBento'));
 console.log('PASS: exact control-center tokens, lazy authenticated routes, no entry scans, nonmodal busy status and bounded card interaction motion.');
 
 const settings=read('src/core/SettingsManager.cpp');
 const startup=settings.slice(settings.indexOf('SettingsManager::SettingsManager'),settings.indexOf('void SettingsManager::refreshFpsPath'));
 assert.ok(!startup.includes('findBlueStacks(') && !startup.includes('refreshFpsPath();'),'no install/DLL scans before first paint');
-for(const method of ['layoutTweaks','sidebarButtonRows','aboutPageState','detectInstalls','useInstall']) {
+for(const method of ['layoutTweaks','sidebarButtonRows','aboutPageState','detectInstalls','detectInstances','useInstall']) {
  const text=backend.slice(backend.indexOf('Backend::'+method+'('));
  assert.ok(text.slice(0,600).includes('!m_backgroundWorker'),method+' must not analyze files on the GUI thread');
 }
 console.log('PASS: saved-settings startup is scan-free; explicit install/layout/About reads use the isolated worker.');
 
-assert.ok(read('src/qml/components/ActionButton.qml').includes('button.accent ? Theme.window : Theme.text'),'white pill labels remain readable while disabled');
+assert.ok(read('src/qml/components/ActionButton.qml').includes('button.accent\n               ? (buttonArea.pressed ? Theme.primaryTextPressed : Theme.primaryText)'),'primary action labels follow contrast-aware accent foregrounds');
 assert.ok(read('src/qml/components/LogPanel.qml').includes('logModel.clear()'),'expanded activity keeps the Clear workflow');
 
 assert.ok(read('src/qml/components/CollectionCard.qml').includes('property bool lifted: cardHover.hovered'),'stationary hover bounds avoid edge lift/unlift feedback');
@@ -81,3 +85,45 @@ for (const name of ['TextField','TextArea','ComboBox','SpinBox','CheckBox','TabB
  assert.ok(read('src/qml/components/Studio'+name+'.qml').includes('Theme.'));
 }
 console.log('PASS: unique sidebar destinations and shared rounded native form controls.');
+
+const card=read('src/qml/components/Card.qml');
+assert.ok(card.includes('h = Math.max(h, c)') && card.includes('w = Math.max(w, c)'), 'cards size to their largest child');
+assert.ok(card.includes('Math.max(0, card.width - card.pad * 2)'), 'narrow cards never create negative content geometry');
+const action=read('src/qml/components/ActionButton.qml');
+assert.ok(action.includes('Keys.onEnterPressed') && action.includes('event.isAutoRepeat'), 'keyboard actions support Enter without repeat-triggering operations');
+const winControls=read('src/qml/components/WinControls.qml');
+const winControlsSizing=winControls.slice(0,winControls.indexOf('component WindowButton'));
+assert.ok(winControlsSizing.includes('height: barHeight') && !winControlsSizing.includes('implicitWidth:') && !winControlsSizing.includes('implicitHeight:'), 'window-control row sets writable geometry without overriding read-only positioner sizing');
+for (const operation of ['minimize','maximize','close']) assert.ok(winControls.includes('operation: "'+operation+'"'));
+assert.ok(winControls.includes('Accessible.name: label') && winControls.includes('Restore down'));
+assert.ok(shell.includes('window.activePageInfo.label') && shell.includes('WinControls { appWindow: window; barHeight: 32 }'), 'the native titlebar tracks the active tool and exposes full window controls');
+assert.ok(!read('src/qml/components/SidebarButton.qml').includes('gradient.stops'), 'no behavior targets a non-existent Gradient.stops property');
+const themeTokens=read('src/qml/Theme.qml');
+assert.ok(themeTokens.includes('function contrastRatio(first, second)') && themeTokens.includes('function primaryTextFor(value)') && themeTokens.includes('relativeLuminance(value)'), 'accent labels choose the stronger WCAG contrast instead of a fixed tint');
+assert.ok(read('src/qml/components/ActionButton.qml').includes('accentPressedGrad') && read('src/qml/components/ActionButton.qml').includes('Theme.primaryText'), 'primary actions use contrast-aware gradients and labels');
+assert.ok(read('src/qml/pages/DashboardPage.qml').includes('READY STATE') && read('src/qml/components/ControlCenterBackdrop.qml').includes('Theme.highlight'), 'dashboard and ambient accents use the Aegean Slate tokens');
+assert.ok(read('src/core/ThemeManager.cpp').includes('defaultAccent = "#4fa393"'), 'the saved default accent migrates to Aegean Slate');
+console.log('PASS: dynamic page chrome, accessible minimize/maximize/close controls, finite card sizing and single-fire keyboard actions.');
+
+const backendSource=read('src/core/Backend.cpp');
+const restoreImpl=backendSource.slice(backendSource.indexOf('QVariantMap Backend::restoreBackup('), backendSource.indexOf('QVariantMap Backend::rpcidFind('));
+assert.ok(restoreImpl.includes('QSaveFile restored(path)') && restoreImpl.includes('setDirectWriteFallback(false)'));
+assert.ok(restoreImpl.includes('The backup is empty; the selected file was left untouched.') && !restoreImpl.includes('QFile::remove(path)'), 'legacy restore is atomic and never deletes first');
+assert.ok(restoreImpl.includes('invalidatePlayerAnalysis()'), 'successful legacy restore invalidates stale EXE caches and queued plans');
+assert.ok(restoreImpl.includes('!targetInfo.isFile() || targetInfo.isSymLink()') && restoreImpl.includes('QtResources::clearPlayerQmlCache(path)'), 'legacy restore only replaces an existing regular target and invalidates player-side QML caches');
+assert.ok(backendSource.includes('bool notifyWorkspaceChanged') && backendSource.includes('action != QLatin1String("history")'), 'read-only recovery refreshes keep a valid dry-run plan intact');
+const instanceDetection=backendSource.slice(backendSource.indexOf('QVariantList Backend::detectInstances()'), backendSource.indexOf('// --------------------------------------------------------------------- theme'));
+assert.ok(instanceDetection.includes('runBackground') && instanceDetection.includes('worker.detectInstances()') && instanceDetection.includes('}, false)'), 'instance detection stays off the GUI thread without invalidating reviewed batches');
+const uiPage=read('src/qml/pages/UiPage.qml');
+assert.ok(uiPage.includes('legacyBackupRestoreDialog') && uiPage.includes('onAccepted: page.restoreStockBackup()'));
+assert.ok(uiPage.includes('if (response && response.ok)') && uiPage.includes('page.reloadAll()'), 'failed backup restore keeps recovery state; success refreshes every editor');
+assert.ok(!uiPage.includes('backend.restoreBackup(backend.exePath);\n                                    page.panelNeedsBackup = false;'));
+const backupsPage=read('src/qml/pages/BackupsPage.qml');
+assert.ok(backupsPage.includes('function refreshSnapshots(showStatus)') && backupsPage.includes('if (response.ok)\n            page.refreshSnapshots(false)'));
+const workspacePage=read('src/qml/pages/WorkspacePage.qml');
+assert.ok(workspacePage.includes('function refreshHistory(showStatus)') && workspacePage.includes('page.refreshHistory(false)'));
+assert.ok(read('src/selftest.cpp').includes('an empty backup is rejected without deleting or truncating the current target'));
+assert.ok(read('src/selftest.cpp').includes('legacy restore refuses a missing target instead of creating a new file'));
+const panelTest=read('tests/ui_page_settings_panel_test.py');
+assert.ok(panelTest.includes('restoreBlocked') && panelTest.includes('a failed backup restore must keep the recovery hint visible'));
+console.log('PASS: atomic backup recovery, successful-restore cache invalidation, confirmed recovery UI and background instance scanning.');
