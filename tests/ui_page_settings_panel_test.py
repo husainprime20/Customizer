@@ -18,11 +18,12 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QSG_RHI_BACKEND", "software")
-from PySide6.QtCore import QObject, QUrl, QCoreApplication, QEvent, QMetaObject, QPoint, QPointF, QRectF, Qt
+from PySide6.QtCore import QObject, QUrl, QCoreApplication, QEvent, QMetaObject, QPoint, QPointF, QRectF, QResource, Qt
 from PySide6.QtGui import QGuiApplication, QWindow
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
+from nucleo_resource_fixture import register_nucleo_resources
 
 if os.environ.get("GITHUB_ACTIONS"):
     def report_failure(kind, value, trace):
@@ -62,6 +63,7 @@ PANEL_STATE = {
 }
 
 with tempfile.TemporaryDirectory() as directory:
+    nucleo_resources = register_nucleo_resources(directory)
     module = Path(directory) / "BSICustomizer"
     shutil.copytree(source, module)
     entries = ["module BSICustomizer", "singleton Theme 1.0 Theme.qml"]
@@ -718,5 +720,6 @@ QtObject {
     engine = None
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     QTest.qWait(1)
+    assert QResource.unregisterResource(str(nucleo_resources))
     print("PASS: real native variable About add/type/remove/custom-icon/save/empty-reload controls; Player-interface page; Settings-panel rebuild tab renders player "
           "state, previews pack/default overrides and drives profile save/apply/restore, cleanup Settings-access migration and one combined title-details removal")
