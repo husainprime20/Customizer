@@ -7,10 +7,7 @@ sign-in bypass, real file access, DLL execution, license request or player launc
 import os
 from pathlib import Path
 import shutil
-import subprocess
-import sys
 import tempfile
-import xml.etree.ElementTree as ET
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QSG_RHI_BACKEND", "software")
@@ -19,6 +16,7 @@ from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
+from nucleo_resource_fixture import register_nucleo_resources
 
 app = QGuiApplication([])
 source = Path(__file__).resolve().parents[1] / "src/qml"
@@ -29,37 +27,6 @@ screenshots = os.environ.get("BSI_UI_SCREENSHOT_DIR")
 if screenshots:
     screenshots = Path(screenshots)
     screenshots.mkdir(parents=True, exist_ok=True)
-
-
-def register_nucleo_resources(directory):
-    project = Path(__file__).resolve().parents[1]
-    assets = project / "src/web/nucleo-glass"
-    rcc = os.environ.get("BSI_NUCLEO_RCC") or shutil.which("rcc")
-    if not rcc:
-        python_version = f"python{sys.version_info.major}.{sys.version_info.minor}"
-        candidates = [
-            Path(sys.executable).parent.parent / "lib" / python_version / "site-packages/PySide6/Qt/libexec/rcc",
-            Path.home() / ".local/lib" / python_version / "site-packages/PySide6/Qt/libexec/rcc",
-            project / ".venv/lib" / python_version / "site-packages/PySide6/Qt/libexec/rcc",
-            Path("/usr/lib/qt6/bin/rcc"),
-            Path("/usr/lib/qt5/bin/rcc"),
-        ]
-        rcc = next((str(path) for path in candidates if path.is_file()), None)
-    assert rcc, "rcc is required to embed the Nucleo assets in the Qt UI fixture"
-
-    qrc = ET.Element("RCC")
-    resource = ET.SubElement(qrc, "qresource", prefix="/qt/qml/BSICustomizer")
-    icons = sorted(assets.glob("*.svg"))
-    assert len(icons) == 17, f"expected all 17 bundled Nucleo icons, found {len(icons)}"
-    for icon in icons:
-        ET.SubElement(resource, "file", alias=f"nucleo-glass/{icon.name}").text = str(icon)
-    qrc_path = Path(directory) / "NucleoGlass.qrc"
-    binary = Path(directory) / "NucleoGlass.rcc"
-    ET.ElementTree(qrc).write(qrc_path, encoding="utf-8")
-    subprocess.run([str(rcc), "--binary", "--format-version", "1", "--no-compress",
-                    str(qrc_path), "-o", str(binary)], check=True)
-    assert QResource.registerResource(str(binary)), "register Nucleo Glass UI resources"
-    return binary
 
 
 with tempfile.TemporaryDirectory() as directory:
