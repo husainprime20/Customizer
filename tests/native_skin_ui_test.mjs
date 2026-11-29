@@ -92,6 +92,7 @@ assert.ok(card.includes('Math.max(0, card.width - card.pad * 2)'), 'narrow cards
 const action=read('src/qml/components/ActionButton.qml');
 assert.ok(action.includes('Keys.onEnterPressed') && action.includes('event.isAutoRepeat'), 'keyboard actions support Enter without repeat-triggering operations');
 const winControls=read('src/qml/components/WinControls.qml');
+assert.ok(winControls.includes('height: barHeight') && !winControls.includes('implicitHeight: barHeight'), 'window-control row sets writable geometry without overriding Qt Quick implicit size');
 for (const operation of ['minimize','maximize','close']) assert.ok(winControls.includes('operation: "'+operation+'"'));
 assert.ok(winControls.includes('Accessible.name: label') && winControls.includes('Restore down'));
 assert.ok(shell.includes('window.activePageInfo.label') && shell.includes('WinControls { appWindow: window; barHeight: 32 }'), 'the native titlebar tracks the active tool and exposes full window controls');

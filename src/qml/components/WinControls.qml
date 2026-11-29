@@ -14,7 +14,7 @@ Row {
 
     spacing: barHeight >= 44 ? 0 : 4
     implicitWidth: childrenRect.width
-    implicitHeight: barHeight
+    height: barHeight
 
     function activate(operation) {
         if (!appWindow)
