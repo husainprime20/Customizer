@@ -9,6 +9,7 @@ Loader {
     required property bool authorized
     property bool visited: false
     property url pageSource
+    property Item backdropSource: null
     signal notify(string message)
     signal navigate(int index)
     Layout.fillWidth: true; Layout.fillHeight: true
@@ -17,6 +18,11 @@ Loader {
     asynchronous: true
     source: active ? pageSource : ""
     property var dynamicItem: item
+    function syncBackdropSource() {
+        if (pageIndex === 0 && dynamicItem && dynamicItem.backdropSource !== undefined)
+            dynamicItem.backdropSource = backdropSource;
+    }
+    onBackdropSourceChanged: syncBackdropSource()
     function preview() {
         if(dynamicItem && typeof dynamicItem.previewSelected === "function") dynamicItem.previewSelected();
     }
@@ -27,7 +33,7 @@ Loader {
         if (!Theme.reduceMotion && visible && status === Loader.Ready) entry.start();
     }
     onVisibleChanged: if (visible) reveal()
-    onLoaded: { visited = true; reveal(); }
+    onLoaded: { visited = true; syncBackdropSource(); reveal(); }
     NumberAnimation { id: entry; target: feature; property: "opacity"; from: 0; to: 1; duration: Theme.revealDuration; easing.type: Easing.OutCubic }
     Connections {
         target: Theme

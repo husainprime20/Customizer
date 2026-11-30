@@ -86,7 +86,7 @@
   $('#cphex').addEventListener('input', event => setHex(event.target.value));
   $('#cpold').addEventListener('click', () => picker && setHex(picker.original));
   $('#cppal').addEventListener('click', event => { if (event.target.dataset.colorValue) setHex(event.target.dataset.colorValue); });
-  for (const color of ['#4FA393','#457E93','#687DCC','#8C6AB5','#C27C68','#C09B57','#55916B','#B5646F']) {
+  for (const color of ['#00F2FE','#4FACFE','#687DCC','#8C6AB5','#C27C68','#C09B57','#55916B','#B5646F']) {
     const swatch = document.createElement('button'); swatch.type='button'; swatch.style.background=color; swatch.title=color; swatch.setAttribute('aria-label', color); swatch.dataset.colorValue=color; $('#cppal').append(swatch);
   }
   document.addEventListener('click', async event => {

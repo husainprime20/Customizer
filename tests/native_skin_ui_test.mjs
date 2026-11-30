@@ -45,7 +45,7 @@ assert.ok(!read('src/qml/pages/UiPage.qml').includes('Component.onCompleted: rel
 assert.ok(!read('src/qml/pages/ThemePage.qml').includes('page.reload();\n    }'));
 assert.ok(!read('src/qml/components/CollectionCard.qml').includes('scale:'));
 assert.ok(read('src/qml/components/CollectionCard.qml').includes('y: card.lifted ? -2 : 0'));
-for(const token of ['#111820','#E0DAD0','#4FA393','#B6DED7']) assert.ok(read('src/qml/Theme.qml').includes(token));
+for(const token of ['#05050A','#E7ECF5','#00F2FE','#4FACFE','#A0A0B0']) assert.ok(read('src/qml/Theme.qml').includes(token));
 assert.ok(read('src/qml/Theme.qml').includes('property color card: glassSurface') && read('src/qml/Theme.qml').includes('property color raised: glassRaised'), 'semantic page surfaces reuse the translucent glass materials');
 assert.ok(qml.includes('selectedDesignInspector') && qml.includes('collectionBento'));
 console.log('PASS: exact control-center tokens, lazy authenticated routes, no entry scans, nonmodal busy status and bounded card interaction motion.');
@@ -101,8 +101,13 @@ assert.ok(!read('src/qml/components/SidebarButton.qml').includes('gradient.stops
 const themeTokens=read('src/qml/Theme.qml');
 assert.ok(themeTokens.includes('function contrastRatio(first, second)') && themeTokens.includes('function primaryTextFor(value)') && themeTokens.includes('relativeLuminance(value)'), 'accent labels choose the stronger WCAG contrast instead of a fixed tint');
 assert.ok(read('src/qml/components/ActionButton.qml').includes('accentPressedGrad') && read('src/qml/components/ActionButton.qml').includes('Theme.primaryText'), 'primary actions use contrast-aware gradients and labels');
-assert.ok(read('src/qml/pages/DashboardPage.qml').includes('READY STATE') && read('src/qml/components/ControlCenterBackdrop.qml').includes('Theme.highlight'), 'dashboard and ambient accents use the Aegean Slate tokens');
-assert.ok(read('src/core/ThemeManager.cpp').includes('defaultAccent = "#4fa393"'), 'the saved default accent migrates to Aegean Slate');
+const dashboardPage=read('src/qml/pages/DashboardPage.qml');
+const glassPanel=read('src/qml/components/GlassPanel.qml');
+assert.ok(dashboardPage.includes('installationCard') && dashboardPage.includes('backupRestoreCard') && dashboardPage.includes('Restore from .bak') && dashboardPage.includes('backend.restoreBackup(backend.exePath)'), 'overview pairs installation selection with the native atomic restore flow');
+assert.ok(glassPanel.includes('import QtQuick.Effects') && glassPanel.includes('MultiEffect') && glassPanel.includes('blurEnabled: panel.backdropSource !== null') && glassPanel.includes('GraphicsInfo.api !== GraphicsInfo.Software'), 'glass panels use a real Qt Quick Effects blur over the ambient backdrop with a software-renderer fallback');
+for (const component of ['GlassPanel.qml','LiquidButton.qml','SidebarItem.qml']) assert.ok(cmake.includes(component), component+' is registered in the QML module');
+assert.ok(shell.includes('navigationDensitySelector') && shell.includes('workspaceSegments') && shell.includes('premiumAction') && shell.includes('Qt.FramelessWindowHint'), 'the frameless shell exposes density, Theme/Installation segments and a premium-styled action');
+assert.ok(read('src/core/ThemeManager.cpp').includes('defaultAccent = "#00f2fe"'), 'the saved default accent migrates to deep-space Liquid Glass cyan');
 console.log('PASS: dynamic page chrome, accessible minimize/maximize/close controls, finite card sizing and single-fire keyboard actions.');
 
 const backendSource=read('src/core/Backend.cpp');

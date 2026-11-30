@@ -9,8 +9,8 @@ app collection at <https://nucleoapp.com/app/?library=glass>.
 - Selected symbols: AppStack, BoxArchive, CircleCheck, CircleInfo, CodeEditor,
   ColorPalette, Gauge, Gear, Grid, HelpChat, Image, Refresh, SlidersVertical,
   Sparkle, Storage, Video, and WrenchScrewdriver.
-- The SVG vectors retain Nucleo's glass-layer structure, with the Aegean Slate
-  sea-glass gradients applied to the documented color stops. SVG fragment URLs
+- The SVG vectors retain Nucleo's glass-layer structure, with the deep-space
+  cyan-to-blue Liquid Glass accents applied to the documented color stops. SVG fragment URLs
   are normalized when the React components are materialized as standalone files.
 
 The published package manifest does not declare an SPDX `license` field. Nucleo's

@@ -7,18 +7,18 @@ Item {
     readonly property bool moving: animationAllowed && visible && Theme.backgroundMotion && !Theme.reduceMotion
     clip: true
 
-    // Deep studio vignette behind ambient glows so frosted glass surfaces read with depth.
+    // Deep-space vignette behind ambient cyan and blue glows so frosted glass surfaces read with depth.
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0.0; color: Theme.dark ? "#17212A" : Theme.card }
+            GradientStop { position: 0.0; color: Theme.dark ? "#111423" : Theme.card }
             GradientStop { position: 0.55; color: Theme.window }
-            GradientStop { position: 1.0; color: Theme.dark ? "#0C1217" : Theme.sidebar }
+            GradientStop { position: 1.0; color: Theme.dark ? "#05050A" : Theme.sidebar }
         }
     }
 
-    // Two small, cached textures: animate scene-graph transforms, never repaint
-    // a window-sized Canvas every frame. No blur/shader dependencies or timers.
+    // Two small cached glows animate with scene-graph transforms. GlassPanel uses
+    // Qt Quick Effects to blur this ambient scene where the cards sit.
     Repeater {
         model: 2
         delegate: Canvas {

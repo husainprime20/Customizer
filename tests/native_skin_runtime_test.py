@@ -44,6 +44,8 @@ QtObject {
  property var installs: []
  signal log(string message, string color)
  property string exePath: "fixture.exe"
+ property string dllPath: ""
+ property bool themeFound: false
  property var resourceInfos: []
  property var themeEntries: []
  property var workspaceOperations: []
@@ -176,13 +178,23 @@ QtObject {
     auth.setProperty("authorized",True)
     for _ in range(100):
         QTest.qWait(20)
-        if loaders[-1].property("item") is not None: break
-    assert loaders[-1].property("item") is not None, "authorized Collection loads on demand"
-    assert all(loader.property("item") is None for loader in loaders[:-1]), "other editors stay uncreated"
+        if loaders[0].property("item") is not None: break
+    assert loaders[0].property("item") is not None, "authorized Overview is the landing page"
+    assert all(loader.property("item") is None for loader in loaders[1:]), "other editors stay uncreated"
+    assert shell.property("currentPage")==0
+    for name in ["navigationDensitySelector","workspaceSegments","premiumAction","installationCard","backupRestoreCard"]:
+        assert shell.findChild(QObject,name) is not None, "missing Liquid Glass shell element: "+name
     assert calls()==[], "shell creation/authorization never triggers scan/inspection"
     QTest.qWait(250)
     if screenshots:
         assert shell.grabWindow().save(str(screenshots/"control-center-native.png"))
+    QMetaObject.invokeMethod(shell,"navigatePage",Q_ARG("QVariant",12))
+    for _ in range(100):
+        if loaders[-1].property("item") is not None: break
+        QTest.qWait(20)
+    assert loaders[-1].property("item") is not None, "authorized Collection loads only when routed"
+    assert loaders[0].property("item") is not None, "visited Overview retains its UI state"
+    assert all(loader.property("item") is None for loader in loaders[1:-1]), "unvisited feature editors stay uncreated"
     busyStrip=shell.findChild(QObject,"shellLoadingStrip")
     assert busyStrip is not None and not busyStrip.property("busy")
     backend.setProperty("busy",True)

@@ -417,6 +417,9 @@ qt_add_qml_module(BSICustomizer
         src/qml/LoginGate.qml
         src/qml/UpdateBanner.qml
         src/qml/components/SidebarButton.qml
+        src/qml/components/SidebarItem.qml
+        src/qml/components/GlassPanel.qml
+        src/qml/components/LiquidButton.qml
         src/qml/components/WinControls.qml
         src/qml/components/SkinPreview.qml
         src/qml/components/MicroLabel.qml
@@ -548,6 +551,7 @@ if(BSI_CHROMIUM_UI)
         FILES src/web/index.html src/web/styles.css src/web/transport.js src/web/resource-search.js src/web/editors.js src/web/maintenance.js src/web/effects.js src/web/addons.js src/web/app.js src/web/icon.png
             ${BSI_NUCLEO_GLASS_ICONS}
             src/web/fonts/manrope-latin.woff2 src/web/fonts/plus-jakarta-sans-latin.woff2
+            src/web/fonts/Inter.ttf src/web/fonts/Inter-OFL.txt
             src/web/fonts/NotoSansMath-Regular.ttf src/web/fonts/NotoSansMath-LICENSE.txt
             src/web/fonts/manrope-LICENSE.txt src/web/fonts/plus-jakarta-sans-LICENSE.txt)
 endif()

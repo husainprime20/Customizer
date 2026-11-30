@@ -25,12 +25,17 @@
   <div class="rail-section-label">Navigation</div>
   <nav class="icons" id="spine" aria-label="Workspace pages"></nav>
   <div class="rail-footer">
+    <div class="sidebar-profile" aria-label="Active target profile">
+      <span class="profile-avatar" aria-hidden="true"><img src="icon.png" alt=""></span>
+      <span class="profile-copy"><small>ACTIVE PROFILE</small><b id="sidebar-profile-name">No target selected</b><em id="sidebar-profile-status">AUTH0 VERIFIED</em></span>
+      <span class="profile-state" id="sidebar-profile-state" aria-hidden="true"></span>
+    </div>
     <div class="rail-runtime"><span class="rail-runtime-dot" aria-hidden="true"></span><div><b id="runtime-title">QT DESKTOP</b><small id="runtime-label">Local workspace</small></div></div>
     <div class="rail-footer-copy">VERSION 4.0.1 <span aria-hidden="true">·</span> WINDOWS</div>
   </div>
 </aside>
 <div class="workspace">
-<header class="topbar"><div class="title"><div class="page-breadcrumb"><span>CONTROL CENTER</span><i aria-hidden="true">/</i><b id="page-label">Overview</b></div><span class="title-subline" id="page-context">Local desktop workspace</span></div><div class="topbar-right"><details class="pd" id="profile-menu"><summary class="session" id="session" aria-label="Target installations"></summary><div class="pd-menu" id="profile-options"></div></details><button class="topbar-settings" type="button" data-page="8" title="Open settings" aria-label="Open settings"><img src="nucleo-glass/gear.svg" alt="" aria-hidden="true"></button><div class="window-controls" aria-label="Window controls"><button data-window="min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M2.5 6h7"/></svg></button><button data-window="max" title="Maximize / restore" aria-label="Maximize or restore"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1.6"/></svg></button><button class="close" data-window="close" title="Close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M2.8 2.8l6.4 6.4M9.2 2.8l-6.4 6.4"/></svg></button></div></div></header>
+<header class="topbar"><div class="title"><div class="page-breadcrumb"><span>CONTROL CENTER</span><i aria-hidden="true">/</i><b id="page-label">Overview</b></div><span class="title-subline" id="page-context">Local desktop workspace</span></div><nav class="context-switcher" aria-label="Theme and installation shortcuts" role="group"><button type="button" id="segment-theme" data-page="1" aria-pressed="false">Theme</button><button type="button" id="segment-installation" data-page="0" aria-pressed="true">Installation</button></nav><div class="topbar-right"><details class="pd" id="profile-menu"><summary class="session" id="session" aria-label="Target installations"></summary><div class="pd-menu" id="profile-options"></div></details><button class="topbar-settings" type="button" data-page="8" title="Open settings" aria-label="Open settings"><img src="nucleo-glass/gear.svg" alt="" aria-hidden="true"></button><div class="window-controls" aria-label="Window controls"><button data-window="min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M2.5 6h7"/></svg></button><button data-window="max" title="Maximize / restore" aria-label="Maximize or restore"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1.6"/></svg></button><button class="close" data-window="close" title="Close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M2.8 2.8l6.4 6.4M9.2 2.8l-6.4 6.4"/></svg></button></div></div></header>
 <div class="progress"><i></i></div>
 <main class="canvas" id="canvas"><section id="hero"></section><section id="main"></section><section id="tele"></section><section id="stats"></section><section id="act"></section></main>
 </div>

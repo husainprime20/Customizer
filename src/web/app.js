@@ -3,7 +3,7 @@
   'use strict';
   const $ = s => document.querySelector(s);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const defaultAccent = '#4FA393';
+  const defaultAccent = '#00F2FE';
   const accentForeground = ([r, g, b]) => {
     const linear = channel => {
       const value = channel / 255;
@@ -207,20 +207,32 @@
     $('#page-label').textContent = current[0];
     $('#page-context').textContent = page === 0 ? 'BlueStacks / MSI App Player' : current[3];
     const groups = [
-      ['HOME', [0]], ['PLAYER TOOLS', [1, 2, 3, 4, 5, 6]],
-      ['PRESENCE', [7, 10]], ['APPLICATION', [8, 9]], ['WORKSPACE', [11, 12]],
-      ['RECOVERY', [13]], ['ADD-ONS', [14]]
+      ['CUSTOMIZE', [0, 1, 2, 6]], ['TWEAKS', [3, 4, 5]],
+      ['EXTRAS', [7, 10, 14]], ['SYSTEM', [8, 9, 12, 13]],
+      ['DEVELOPER', [11]]
     ];
     $('#spine').innerHTML = groups.map(([label, items]) => `<div class="nav-group"><span class="nav-group-label">${label}</span>${items.map(i => `<button class="icon${page === i ? ' on' : ''}" data-page="${i}" aria-label="${pages[i][0]}" aria-current="${page === i ? 'page' : 'false'}"><span class="nav-glyph">${svg(i)}</span><span class="nav-label">${esc(pages[i][0])}</span></button>`).join('')}</div>`).join('');
+    const themeSegment = $('#segment-theme');
+    const installationSegment = $('#segment-installation');
+    themeSegment.classList.toggle('active', page === 1);
+    themeSegment.setAttribute('aria-pressed', String(page === 1));
+    installationSegment.classList.toggle('active', page === 0);
+    installationSegment.setAttribute('aria-pressed', String(page === 0));
     $('#runtime-title').textContent = preview ? 'DESIGN PREVIEW' : 'QT WEBENGINE';
     $('#runtime-label').textContent = preview ? 'Actions are disabled' : state.authorized ? 'Native services connected' : 'Awaiting sign-in';
+    $('#sidebar-profile-name').textContent = targetName();
+    $('#sidebar-profile-status').textContent = preview ? 'PREVIEW ONLY' : state.authorized ? 'AUTH0 VERIFIED' : 'SIGN-IN REQUIRED';
+    $('#sidebar-profile-state').classList.toggle('ready', !!state.exeFound);
+    $('#sidebar-profile-state').classList.toggle('busy', !!state.busy || pending);
     $('#session').className = 'session' + (state.busy || pending ? ' busy' : !state.exeFound ? ' bad' : '');
     $('#session').innerHTML = `<i></i><b>${esc(preview ? 'Design preview' : state.authorized ? 'Auth0 verified' : 'Sign-in required')}</b><span>${state.busy || pending ? 'WORKING' : state.exeFound ? 'READY' : 'NO TARGET'}</span><em></em>`;
-    $('#hero').innerHTML = `<div class="hero"><div class="hero-main"><div class="kicker"><span class="overview-dot" aria-hidden="true"></span>WORKSPACE OVERVIEW</div><h1>${esc(current[2])}</h1><p>${esc(current[3])}</p><div class="hero-meta"><span>${preview ? 'Design preview only' : 'Qt WebEngine workspace'}</span><span>${preview ? 'Native actions disabled' : 'Native operations protected'}</span></div></div><div class="target-card"><small>ACTIVE PLAYER</small><b>${esc(targetName())}</b><div class="ready${state.exeFound ? '' : ' bad'}"><i></i>${state.exeFound ? 'HD-Player.exe detected' : 'Select a player in Settings'}</div><div class="target-foot"><span>Target status</span><strong>${state.exeFound ? 'Ready' : 'Not configured'}</strong></div></div></div>`;
-    $('#profile-options').innerHTML = `<div class="pd-h">Target installations</div>${(state.installs || []).map((install, index) => `<button class="pd-opt" data-action="useInstall" data-index="${index}" ${enabled() ? '' : 'disabled'}><i></i>${esc(install.profile || install.root)}</button>`).join('') || '<p class="note">Detect your installations in Settings.</p>'}<button class="pd-opt" data-page="8">Manage targets ↗</button>`;
-    $('#stats').innerHTML = page === 0 ? `<div class="stats">${[['Target', targetName(), 'Selected installation'], ['Executable', state.exeFound ? 'Detected' : 'Not found', 'HD-Player.exe'], ['Staged colors', palette.entries.filter(c => !!c.edit).length, 'Unapplied edits'], ['Resources', resources.length || '—', 'After a manual scan']].map(([k, v, hint]) => `<div class="stat"><small>${k}</small><b>${esc(v)}</b><span>${hint}</span></div>`).join('')}</div>` : '';
-    const meters = [['Colors staged', palette.entries.filter(c => !!c.edit).length, palette.entries.length], ['Resources loaded', resources.length, Math.max(resources.length, 1)], ['Target selected', state.exeFound ? 1 : 0, 1]];
-    $('#tele').innerHTML = `<div class="telemetry"><div class="telemetry-head"><div><div class="section-label">WORKSPACE STATUS</div><h2>System state</h2></div><span class="status-badge${state.exeFound ? ' ready' : ''}"><i></i>${state.busy || pending ? 'Working' : state.exeFound ? 'Ready' : 'Setup needed'}</span></div>${meters.map(([label, value, total], i) => `<div class="meter"><div class="meter-top"><span>${label}</span><b>${i === 2 ? (value ? 'Ready' : 'Not set') : value + ' / ' + total}</b></div><div class="bar ${i === 1 ? 'blue' : i === 2 ? 'white' : ''}"><i style="width:${total ? Math.min(100, value / total * 100) : 0}%"></i></div></div>`).join('')}<div class="divider"></div>${[['Session', preview ? 'Preview only' : state.authorized ? 'Auth0 verified' : 'Required'], ['Engine', state.busy || pending ? 'Working…' : 'Idle'], ['Version', state.version || '—']].map(([k, v]) => `<div class="mini-status"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}<div class="tele-actions">${button('Open patch workspace', 'workspaceHome', true)}${button('Restore original', 'restoreBackup')}<div class="tools">${button('Sign out', 'signOut')}</div></div></div>`;
+    $('#hero').innerHTML = `<div class="hero"><div class="hero-main"><div class="kicker"><span class="overview-dot" aria-hidden="true"></span>CONTROL CENTER / OVERVIEW</div><h1>${esc(current[2])}</h1><p>${esc(current[3])}</p><div class="hero-meta"><span>${preview ? 'Design preview only' : 'Qt WebEngine workspace'}</span><span>${preview ? 'Native actions disabled' : 'Protected native operations'}</span></div><button class="hero-cta" type="button" data-page="1"><span>Open Theme Studio</span>${svg(1)}</button></div><div class="target-card"><small>ACTIVE INSTALLATION</small><b>${esc(targetName())}</b><div class="ready${state.exeFound ? '' : ' bad'}"><i></i>${state.exeFound ? 'HD-Player.exe detected' : 'Select a target to get started'}</div><div class="target-foot"><span>Installation status</span><strong>${state.exeFound ? 'Ready' : 'Not configured'}</strong></div></div></div>`;
+    $('#profile-options').innerHTML = `<div class="pd-h">Target installations</div>${(state.installs || []).map((install, index) => {
+      const selected = install.exe === state.exePath || install.exePath === state.exePath;
+      return `<button class="pd-opt${selected ? ' on' : ''}" data-action="useInstall" data-index="${index}" ${enabled() ? '' : 'disabled'}><i></i>${esc(install.profile || install.root)}</button>`;
+    }).join('') || '<p class="note">Detect your installations in Settings.</p>'}<button class="pd-opt" data-page="8">Manage targets ↗</button>`;
+    $('#stats').innerHTML = page === 0 ? `<div class="stats">${[['Installations', (state.installs || []).length, 'Detected profiles'], ['Executable', state.exeFound ? 'Ready' : 'Not found', 'HD-Player.exe'], ['Staged colors', palette.entries.filter(c => !!c.edit).length, 'Unapplied edits'], ['Resources', resources.length || '—', 'After a manual scan']].map(([k, v, hint]) => `<div class="stat"><small>${k}</small><b>${esc(v)}</b><span>${hint}</span></div>`).join('')}</div>` : '';
+    $('#tele').innerHTML = `<section class="dashboard-card backup-card" aria-labelledby="backup-card-title"><header class="dashboard-card-head"><span class="card-icon">${svg(13)}</span><div><span class="section-label">BACKUP &amp; RESTORE</span><h2 id="backup-card-title">A safe way back</h2></div></header><div class="backup-visual"><span class="backup-orbit" aria-hidden="true"></span><span class="backup-file-icon">${svg(13)}</span><div><small>PLAYER BACKUP</small><b>HD-Player.exe.bak</b><span>${state.exeFound ? 'Recovery is available for the selected target.' : 'Select a player before restoring.'}</span></div><span class="backup-shield" aria-hidden="true">✓</span></div><p class="backup-copy">Patch engines preserve the original executable beside the player. Restore uses a verified atomic replacement; if validation or commit fails, the current file stays untouched.</p><div class="backup-actions">${button('Restore from .bak', 'restoreBackup', true, state.exeFound ? '' : 'disabled')}<button type="button" class="btn" data-page="13">Open recovery history</button></div><div class="backup-foot"><span class="backup-status-dot" aria-hidden="true"></span><span>Native recovery checks remain authoritative</span></div></section>`;
     updateWindowMode(windowMaximized);
     renderLogs(); markBusy();
   }
@@ -230,13 +242,14 @@
   function renderView() {
     let html = '';
     if (page === 0) {
-      const shortcuts = [
-        [11, 'Patch workspace', 'Review a plan, run a dry-run, then apply deliberately.'],
-        [1, 'Theme studio', 'Stage player color changes before writing them.'],
-        [6, 'Player interface', 'Shape the in-player layout and remove distractions.'],
-        [8, 'Manage installations', 'Choose the player and review its configured paths.']
-      ];
-      html = `<div class="dashboard-section-title"><div><span class="section-label">COMMON TASKS</span><h2>Quick access</h2></div><span>Four shortcuts · all changes stay reviewable</span></div><div class="matrix">${shortcuts.map(([i, title, desc], n) => `<button class="tile" data-page="${i}" aria-label="Open ${title}"><span class="num">0${n + 1}</span><span class="glyph">${svg(i)}</span><span class="tile-arrow" aria-hidden="true">↗</span><span class="tile-copy"><h3>${title}</h3><p>${desc}</p></span></button>`).join('')}</div>`;
+      const installs = Array.isArray(state.installs) ? state.installs : [];
+      const installRows = installs.map((install, index) => {
+        const selected = install.exe === state.exePath || install.exePath === state.exePath;
+        const name = install.profile || 'BlueStacks profile';
+        const location = install.root || install.exe || '';
+        return `<button class="install-row${selected ? ' selected' : ''}" type="button" data-action="useInstall" data-index="${index}" ${enabled() ? '' : 'disabled'} aria-label="Use ${esc(name)}"><span class="install-row-icon">${svg(0)}</span><span class="install-row-copy"><b>${esc(name)}</b><small>${esc(location)}</small></span><span class="install-row-indicator" aria-hidden="true">${selected ? '✓' : '↗'}</span></button>`;
+      }).join('');
+      html = `<div class="dashboard-grid"><section class="dashboard-card installation-card" aria-labelledby="install-card-title"><header class="dashboard-card-head"><span class="card-icon">${svg(0)}</span><div><span class="section-label">INSTALLATION</span><h2 id="install-card-title">Player profiles</h2><p>Detect or switch the BlueStacks target used by your tools.</p></div><span class="count-pill">${installs.length} ${installs.length === 1 ? 'profile' : 'profiles'}</span></header><div class="install-active"><span class="install-active-icon">${svg(0)}</span><div class="install-active-copy"><small>ACTIVE TARGET</small><b>${esc(targetName())}</b><span title="${esc(state.exePath || '')}">${esc(state.exePath || 'No executable selected — choose a profile or manage paths.')}</span></div><span class="install-health${state.exeFound ? ' ready' : ''}" aria-label="${state.exeFound ? 'Target ready' : 'Target not configured'}"></span></div><div class="install-actions">${button('Detect installations', 'detectInstalls', true)}<button class="btn" type="button" data-page="8">Manage paths</button></div><div class="install-list-head"><span>FOUND INSTALLATIONS</span><span>${installs.length}</span></div><div class="install-list">${installRows || `<div class="install-empty"><span class="empty-orb">${svg(0)}</span><div><b>No profiles detected yet</b><p>Detection only starts when you request it. You can also set a player path manually.</p></div></div>`}</div></section></div>`;
     } else if (page === 1) {
       const rows = palette.method === 'hex' ? palette.hex : palette.entries;
       html = panel(`<div class="sec"><div class="sec-h">Live player palette</div><div class="tools"><select class="inp" id="theme-mode"><option value="auto">Auto detect</option><option value="qml">QML (new)</option><option value="hex">Hex (old)</option></select>${button('Load theme', 'loadTheme', true)}${button('Apply staged colors', 'applyTheme')}${native(1)}</div><p class="note">${esc(state.themeStatus || 'Load the target theme to see real colors. No sample values are patched.')}</p><p class="note">${esc(state.themeDetection || '')}${state.themeStale ? ' · Target changed: reload before applying.' : ''}</p>${palette.presets.length ? `<div class="tools"><select class="inp" id="preset">${palette.presets.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>${button('Stage preset', 'preset')}</div>` : ''}<div class="color-list">${rows.length ? rows.map((row, index) => {
@@ -425,7 +438,10 @@
     else if (name === 'signOut') { if (await confirmDiscard()) await request(name); return; }
     else {
       const mutating = ['fpsPatch', 'fpsRestore', 'integrityPatch', 'integrityRestore', 'bootPatch', 'purgePlayerCache', 'restoreBackup'].includes(name);
-      if (mutating && !await BsiEffects.confirm('Run ' + name + ' on the selected target? Close all emulator instances first.')) return;
+      const confirmation = name === 'restoreBackup'
+        ? 'Restore HD-Player.exe from its adjacent .bak file? Close all emulator instances first. The native engine validates the backup and commits atomically.'
+        : 'Run ' + name + ' on the selected target? Close all emulator instances first.';
+      if (mutating && !await BsiEffects.confirm(confirmation)) return;
       if (name === 'bootPatch') {
         const mode = $('#boot-mode')?.value || drafts.bootMode || 'aurora';
         if (mode === 'video' && !drafts.bootVideo) throw new Error('Choose an MP4 before installing the custom boot.');

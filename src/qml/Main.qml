@@ -75,24 +75,25 @@ ApplicationWindow {
     property color testProbeAccent: Theme.accent
 
     property bool booted: false
+    property bool compactNavigation: false
 
     // ONE production shell. Every page below is the original QML editor;
     // no HTML command adapter, parallel form state or native-editor switch.
     readonly property var featurePages: [
-        { label: qsTr("Overview"), section: qsTr("HOME"), icon: Icons.dashboard },
-        { label: qsTr("Color studio"), section: qsTr("PATCHER"), icon: Icons.theme },
-        { label: qsTr("Resources"), section: qsTr("PATCHER"), icon: Icons.images },
-        { label: qsTr("Performance"), section: qsTr("PATCHER"), icon: Icons.fps },
-        { label: qsTr("Integrity & safety"), section: qsTr("PATCHER"), icon: Icons.integrity },
-        { label: qsTr("Boot experience"), section: qsTr("PATCHER"), icon: Icons.boot },
-        { label: qsTr("Player interface"), section: qsTr("PATCHER"), icon: Icons.extras },
-        { label: qsTr("Discord presence"), section: qsTr("PATCHER"), icon: Icons.presence },
-        { label: qsTr("Animated presence"), section: qsTr("PATCHER"), icon: Icons.animated },
-        { label: qsTr("Patch workspace"), section: qsTr("PATCHER"), icon: Icons.workspace },
-        { label: qsTr("Debloat & disk manager"), section: qsTr("PATCHER"), icon: Icons.debloat },
-        { label: qsTr("Backups"), section: qsTr("RECOVERY"), icon: Icons.backup },
-        { label: qsTr("Add-ons"), section: qsTr("COLLECTION"), icon: Icons.addons },
-        { label: qsTr("DLL patcher"), section: qsTr("PATCHER"), icon: Icons.patcher }
+        { label: qsTr("Overview"), section: qsTr("CUSTOMIZE"), icon: Icons.dashboard },
+        { label: qsTr("Color studio"), section: qsTr("CUSTOMIZE"), icon: Icons.theme },
+        { label: qsTr("Resources"), section: qsTr("CUSTOMIZE"), icon: Icons.images },
+        { label: qsTr("Performance"), section: qsTr("TWEAKS"), icon: Icons.fps },
+        { label: qsTr("Integrity & safety"), section: qsTr("TWEAKS"), icon: Icons.integrity },
+        { label: qsTr("Boot experience"), section: qsTr("TWEAKS"), icon: Icons.boot },
+        { label: qsTr("Player interface"), section: qsTr("TWEAKS"), icon: Icons.extras },
+        { label: qsTr("Discord presence"), section: qsTr("EXTRAS"), icon: Icons.presence },
+        { label: qsTr("Animated presence"), section: qsTr("EXTRAS"), icon: Icons.animated },
+        { label: qsTr("Patch workspace"), section: qsTr("DEVELOPER"), icon: Icons.workspace },
+        { label: qsTr("Debloat & disk manager"), section: qsTr("SYSTEM"), icon: Icons.debloat },
+        { label: qsTr("Backups"), section: qsTr("SYSTEM"), icon: Icons.backup },
+        { label: qsTr("Add-ons"), section: qsTr("EXTRAS"), icon: Icons.addons },
+        { label: qsTr("DLL patcher"), section: qsTr("TWEAKS"), icon: Icons.patcher }
     ]
     readonly property var pageNames: featurePages.map(p => p.label)
     property alias currentPage: pages.currentIndex
@@ -103,6 +104,7 @@ ApplicationWindow {
     }
 
     ControlCenterBackdrop {
+        id: ambientBackdrop
         anchors.fill: parent
         animationAllowed: window.visible && window.active && window.visibility !== Window.Minimized
     }
@@ -110,26 +112,42 @@ ApplicationWindow {
     Rectangle {
         id: rail; objectName: "studioSidebar"
         anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
-        width: 200; color: Theme.glassRail; visible: auth.authorized
+        width: 260; color: Theme.glassRail; visible: auth.authorized
         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.borderStrong }
         Rectangle { anchors.right: parent.right; anchors.rightMargin: 1; width: 1; height: parent.height; color: Theme.glassEdgeTop; opacity: 0.45 }
-        MicroLabel { x: 26; y: 37; text: "BSI / 4.0.1"; color: Theme.tertiary; font.pixelSize: 9 }
+        RowLayout {
+            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+            anchors.leftMargin: 20; anchors.rightMargin: 14; anchors.topMargin: 23
+            spacing: 11
+            Rectangle {
+                Layout.preferredWidth: 40; Layout.preferredHeight: 40; radius: 12
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.alpha(Theme.accent, 0.24) }
+                    GradientStop { position: 1.0; color: Qt.alpha(Theme.accentAlt, 0.13) }
+                }
+                border.color: Qt.alpha(Theme.highlight, 0.30)
+                MicroLabel { anchors.centerIn: parent; text: "BSI"; color: Theme.text; font.pixelSize: 10; font.weight: Font.Bold }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true; spacing: 3
+                Text { text: qsTr("BSI CUSTOMIZER"); color: Theme.text; font.family: Theme.headingFont; font.pixelSize: 11; font.weight: Font.Bold; elide: Text.ElideRight }
+                MicroLabel { text: qsTr("DESKTOP WORKSPACE  /  4.0.1"); color: Theme.tertiary; font.pixelSize: 7; font.letterSpacing: .7 }
+            }
+        }
         ScrollView {
             id: navScroll
-            anchors.top: parent.top; anchors.topMargin: 105; anchors.bottom: railFooter.top; anchors.bottomMargin: 20
+            anchors.top: parent.top; anchors.topMargin: 92; anchors.bottom: railFooter.top; anchors.bottomMargin: 12
             anchors.left: parent.left; anchors.right: parent.right
             contentWidth: availableWidth; clip: true; ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             Column {
-                width: navScroll.availableWidth; spacing: 7
+                width: navScroll.availableWidth; spacing: window.compactNavigation ? 4 : 7
                 Repeater {
                     model: [
-                        {label:"HOME",icon:Icons.dashboard,route:0,children:[]},
-                        {label:"PATCHER",icon:Icons.patcher,route:1,children:[1,2,3,4,5,6,13]},
-                        {label:"PRESENCE",icon:Icons.presence,route:7,children:[7,8]},
-                        {label:"APP",icon:Icons.settings,route:-1,children:[]},
-                        {label:"TOOLS",icon:Icons.workspace,route:9,children:[9,10]},
-                        {label:"RECOVERY",icon:Icons.backup,route:11,children:[]},
-                        {label:"COLLECTION",icon:Icons.addons,route:12,children:[]}
+                        {label:"CUSTOMIZE",icon:Icons.dashboard,route:0,children:[0,1,2]},
+                        {label:"TWEAKS",icon:Icons.patcher,route:3,children:[3,4,5,6,13]},
+                        {label:"EXTRAS",icon:Icons.addons,route:7,children:[7,8,12]},
+                        {label:"SYSTEM",icon:Icons.debloat,route:10,children:[10,11]},
+                        {label:"DEVELOPER",icon:Icons.workspace,route:9,children:[9]}
                     ]
                     delegate: Column {
                         id: navGroup
@@ -137,43 +155,26 @@ ApplicationWindow {
                         required property int index
                         property bool expanded: false
                         readonly property bool selected: pages.currentIndex === modelData.route || modelData.children.indexOf(pages.currentIndex)>=0
+                        Component.onCompleted: if (selected && modelData.children.length > 0) expanded = true
                         onSelectedChanged: if (selected && modelData.children.length > 0) expanded = true
-                        width: parent.width; spacing: 3
-                        AbstractButton {
-                            id: navButton; objectName: "navGroup" + navGroup.index
-                            width: parent.width; height: 42; Accessible.name: navGroup.modelData.label
-                            background: Rectangle {
-                                radius: 10
-                                color: navGroup.selected ? Theme.accentSoft : (navButton.hovered ? Theme.hoverFill : "transparent")
-                                border.width: navGroup.selected || navButton.hovered ? 1 : 0
-                                border.color: navGroup.selected ? Qt.alpha(Theme.accent, 0.45) : Theme.border
-                                Behavior on color { ColorAnimation { duration: Theme.motionDuration } }
-                                Rectangle { visible: navGroup.selected; x: 0; width: 3; height: 18; radius: 1.5; anchors.verticalCenter: parent.verticalCenter; color: Theme.accent }
-                            }
-                            contentItem: Item {
-                                Rectangle {
-                                    x: 20; anchors.verticalCenter: parent.verticalCenter
-                                    width: 28; height: 28; radius: 9
-                                    color: navGroup.selected ? Theme.accentSoft
-                                           : navButton.hovered ? Theme.glassRaised : Theme.glassSurface
-                                    border.width: 1
-                                    border.color: navGroup.selected ? Theme.borderStrong
-                                                 : navButton.hovered ? Theme.hoverBorder : Theme.border
-                                    Rectangle {
-                                        anchors.left: parent.left; anchors.right: parent.right
-                                        anchors.leftMargin: 6; anchors.rightMargin: 6; anchors.top: parent.top
-                                        height: 1; color: Theme.glassEdgeTop; opacity: navGroup.selected || navButton.hovered ? 0.9 : 0.55
-                                    }
-                                }
-                                Image { x: 24; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: Icons.icon(navGroup.modelData.icon,navGroup.selected ? Theme.accentText : Theme.tertiary); sourceSize: Qt.size(20,20) }
-                                MicroLabel { x: 54; anchors.verticalCenter: parent.verticalCenter; text: navGroup.modelData.label; color: navGroup.selected ? Theme.text : Theme.textDim; font.pixelSize: 10 }
-                                Rectangle { visible: navGroup.modelData.route===11; width: 4; height: 4; radius: 2; x: 158; anchors.verticalCenter: parent.verticalCenter; color: Theme.accent }
-                                Text { visible: navGroup.modelData.route===12 || navGroup.modelData.children.length>0; anchors.right: parent.right; anchors.rightMargin: 19; anchors.verticalCenter: parent.verticalCenter; text: navGroup.selected || navGroup.expanded ? "⌄" : "›"; color: Theme.tertiary; font.pixelSize: 12 }
-                            }
+                        width: parent.width; height: implicitHeight
+                        spacing: window.compactNavigation ? 1 : 3
+                        SidebarItem {
+                            id: navButton
+                            objectName: "navGroup" + navGroup.index
+                            width: parent.width
+                            height: window.compactNavigation ? 38 : 42
+                            label: navGroup.modelData.label
+                            iconPath: navGroup.modelData.icon
+                            active: navGroup.selected
+                            sectionItem: true
+                            disclosure: navGroup.modelData.children.length > 0
+                            disclosureExpanded: navGroup.expanded
                             onClicked: {
-                                if(navGroup.modelData.route===-1) { settingsPanel.currentTab=0; settingsPanel.open(); }
-                                else if(navGroup.modelData.children.length>0) { navGroup.expanded=!navGroup.expanded; }
-                                else window.navigatePage(navGroup.modelData.route);
+                                if (navGroup.modelData.children.length > 0)
+                                    navGroup.expanded = !navGroup.expanded;
+                                else
+                                    window.navigatePage(navGroup.modelData.route);
                             }
                         }
                         Column {
@@ -185,16 +186,16 @@ ApplicationWindow {
                             Behavior on opacity { NumberAnimation { duration: Theme.motionDuration } }
                             Repeater {
                                 model: navGroup.modelData.children
-                                AbstractButton {
-                                    id: subButton; required property int modelData
+                                SidebarItem {
+                                    id: subButton
+                                    required property int modelData
                                     objectName: "featureNav" + modelData
-                                    Accessible.name: window.featurePages[subButton.modelData].label
-                                    width: parent.width; height: 33
-                                    background: Rectangle {
-                                        radius: 8; color: subButton.hovered ? Theme.hoverFill : "transparent"
-                                        Behavior on color { ColorAnimation { duration: Theme.motionDuration } }
-                                    }
-                                    contentItem: Text { leftPadding: 54; verticalAlignment: Text.AlignVCenter; text: window.featurePages[subButton.modelData].label; color: pages.currentIndex===subButton.modelData ? Theme.text : Theme.textDim; font.family: Theme.bodyFont; font.pixelSize: 11; elide: Text.ElideRight }
+                                    width: parent.width
+                                    height: window.compactNavigation ? 29 : 33
+                                    label: window.featurePages[subButton.modelData].label
+                                    iconPath: window.featurePages[subButton.modelData].icon
+                                    active: pages.currentIndex === subButton.modelData
+                                    compact: true
                                     onClicked: window.navigatePage(modelData)
                                 }
                             }
@@ -204,19 +205,96 @@ ApplicationWindow {
             }
         }
         ColumnLayout {
-            id: railFooter; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 20; spacing: 15
-            MicroLabel { text: qsTr("ACTIVE TARGET"); font.pixelSize: 8; color: Theme.tertiary }
-            StudioComboBox {
-                id: targetPicker; objectName: "shellTargetPicker"; Layout.fillWidth: true; implicitHeight: 30; font.pixelSize: 10
-                enabled: !backend.busy; model: backend.installs; textRole: "profile"
-                currentIndex: backend.installs.findIndex(i => i.exe === backend.exePath)
-                displayText: currentText || qsTr("Select target on Home")
-                onActivated: backend.useInstall(currentIndex)
+            id: railFooter
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+            anchors.margins: 14
+            spacing: 9
+            Rectangle {
+                objectName: "navigationDensitySelector"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                radius: 12
+                color: Theme.glassSurface
+                border.color: Theme.border
+                RowLayout {
+                    anchors.fill: parent; anchors.margins: 3; spacing: 3
+                    Text {
+                        Layout.leftMargin: 6
+                        text: qsTr("DENSITY")
+                        color: Theme.tertiary
+                        font.pixelSize: 7
+                        font.weight: Font.Bold
+                        font.letterSpacing: 0.8
+                    }
+                    Item { Layout.fillWidth: true }
+                    AbstractButton {
+                        Layout.preferredWidth: 67; Layout.fillHeight: true
+                        Accessible.name: qsTr("Comfortable navigation density")
+                        background: Rectangle {
+                            radius: 9
+                            color: !window.compactNavigation ? Qt.alpha(Theme.accent, 0.13) : "transparent"
+                            border.color: !window.compactNavigation ? Qt.alpha(Theme.accent, 0.22) : "transparent"
+                        }
+                        contentItem: Text {
+                            text: qsTr("COMFY")
+                            color: !window.compactNavigation ? Theme.accentText : Theme.textDim
+                            font.pixelSize: 7; font.weight: Font.Bold; font.letterSpacing: 0.35
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                        onClicked: window.compactNavigation = false
+                    }
+                    AbstractButton {
+                        Layout.preferredWidth: 67; Layout.fillHeight: true
+                        Accessible.name: qsTr("Compact navigation density")
+                        background: Rectangle {
+                            radius: 9
+                            color: window.compactNavigation ? Qt.alpha(Theme.accent, 0.13) : "transparent"
+                            border.color: window.compactNavigation ? Qt.alpha(Theme.accent, 0.22) : "transparent"
+                        }
+                        contentItem: Text {
+                            text: qsTr("COMPACT")
+                            color: window.compactNavigation ? Theme.accentText : Theme.textDim
+                            font.pixelSize: 7; font.weight: Font.Bold; font.letterSpacing: 0.35
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                        onClicked: window.compactNavigation = true
+                    }
+                }
+            }
+            GlassPanel {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 84
+                backdropSource: ambientBackdrop
+                padding: 9
+                cornerRadius: 15
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 4
+                    RowLayout {
+                        Layout.fillWidth: true
+                        MicroLabel { text: qsTr("ACTIVE PROFILE"); font.pixelSize: 7; color: Theme.tertiary; font.letterSpacing: 1.0 }
+                        Item { Layout.fillWidth: true }
+                        Rectangle { width: 5; height: 5; radius: 3; color: Theme.ready; anchors.verticalCenter: parent.verticalCenter }
+                        MicroLabel { text: qsTr("VERIFIED"); font.pixelSize: 7; color: Theme.ready }
+                    }
+                    StudioComboBox {
+                        id: targetPicker; objectName: "shellTargetPicker"
+                        Layout.fillWidth: true; implicitHeight: 31; font.pixelSize: 10
+                        enabled: !backend.busy; model: backend.installs; textRole: "profile"
+                        currentIndex: backend.installs.findIndex(i => i.exe === backend.exePath)
+                        displayText: currentText || qsTr("Select player")
+                        onActivated: backend.useInstall(currentIndex)
+                    }
+                }
             }
             RowLayout {
                 Layout.fillWidth: true
-                // Settings has one sidebar destination: APP above; no duplicate footer shortcut.
                 Item { Layout.fillWidth: true }
+                MicroLabel {
+                    Layout.maximumWidth: 132
+                    text: auth.savedUser.DisplayName || auth.savedUser.Username || qsTr("AUTH0 SESSION")
+                    font.pixelSize: 7; color: Theme.tertiary; elide: Text.ElideRight
+                }
                 CircleButton { text: qsTr("Application menu"); glyph: "<circle cx='5' cy='12' r='1'/><circle cx='12' cy='12' r='1'/><circle cx='19' cy='12' r='1'/>"; onClicked: appMenu.popup() }
             }
         }
@@ -225,25 +303,23 @@ ApplicationWindow {
         id: topbar
         anchors.left: rail.right; anchors.right: parent.right; anchors.top: parent.top
         anchors.leftMargin: 32; anchors.rightMargin: 32; height: 104; visible: auth.authorized
-        Rectangle {
+        GlassPanel {
             anchors.fill: parent
             anchors.leftMargin: -14; anchors.rightMargin: -14
-            anchors.topMargin: 19; anchors.bottomMargin: 20
-            radius: 19; z: -1
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Theme.glassRaised }
-                GradientStop { position: 1.0; color: Theme.glassSurface }
-            }
-            border.width: 1; border.color: Theme.border
-            Rectangle {
-                anchors.left: parent.left; anchors.right: parent.right
-                anchors.leftMargin: 18; anchors.rightMargin: 18; anchors.top: parent.top
-                height: 1; color: Theme.glassEdgeTop
-            }
+            anchors.topMargin: 18; anchors.bottomMargin: 18
+            cornerRadius: 19
+            padding: 0
+            backdropSource: ambientBackdrop
+            z: -1
         }
-        MouseArea { anchors.fill: parent; onPressed: window.startSystemMove(); onDoubleClicked: window.visibility===Window.Maximized ? window.showNormal() : window.showMaximized() }
+        MouseArea {
+            anchors.fill: parent
+            z: 0
+            onPressed: window.startSystemMove()
+            onDoubleClicked: window.visibility === Window.Maximized ? window.showNormal() : window.showMaximized()
+        }
         RowLayout {
-            anchors.fill: parent; spacing: 12
+            anchors.fill: parent; spacing: 12; z: 1
             Rectangle {
                 Layout.preferredWidth: 40; Layout.preferredHeight: 34; radius: 10
                 gradient: Gradient {
@@ -260,6 +336,54 @@ ApplicationWindow {
                 Text { text: window.activePageInfo.label; color: Theme.text; font.family: Theme.headingFont; font.pixelSize: 17; font.weight: Font.DemiBold; font.letterSpacing: -.4; elide: Text.ElideRight }
             }
             Rectangle {
+                objectName: "workspaceSegments"
+                Layout.preferredWidth: 180; Layout.preferredHeight: 36
+                radius: 18
+                color: Qt.rgba(0, 0, 0, Theme.dark ? 0.22 : 0.08)
+                border.color: Theme.border
+                RowLayout {
+                    anchors.fill: parent; anchors.margins: 3; spacing: 3
+                    AbstractButton {
+                        objectName: "segmentTheme"
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        Accessible.name: qsTr("Theme")
+                        background: Rectangle {
+                            radius: 14
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: pages.currentIndex === 1 ? Theme.accent : "transparent" }
+                                GradientStop { position: 1; color: pages.currentIndex === 1 ? Theme.accentAlt : "transparent" }
+                            }
+                            border.color: pages.currentIndex === 1 ? Theme.highlight : "transparent"
+                        }
+                        contentItem: Text {
+                            text: qsTr("Theme"); color: pages.currentIndex === 1 ? Theme.primaryText : Theme.textDim
+                            font.family: Theme.bodyFont; font.pixelSize: 10; font.weight: Font.DemiBold
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                        onClicked: window.navigatePage(1)
+                    }
+                    AbstractButton {
+                        objectName: "segmentInstallation"
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        Accessible.name: qsTr("Installation")
+                        background: Rectangle {
+                            radius: 14
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: pages.currentIndex === 0 ? Theme.accent : "transparent" }
+                                GradientStop { position: 1; color: pages.currentIndex === 0 ? Theme.accentAlt : "transparent" }
+                            }
+                            border.color: pages.currentIndex === 0 ? Theme.highlight : "transparent"
+                        }
+                        contentItem: Text {
+                            text: qsTr("Installation"); color: pages.currentIndex === 0 ? Theme.primaryText : Theme.textDim
+                            font.family: Theme.bodyFont; font.pixelSize: 10; font.weight: Font.DemiBold
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                        onClicked: window.navigatePage(0)
+                    }
+                }
+            }
+            Rectangle {
                 Layout.preferredWidth: 82; Layout.preferredHeight: 28; radius: 14
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: Theme.troughTop }
@@ -270,6 +394,15 @@ ApplicationWindow {
                     Rectangle { width: 6; height: 6; radius: 3; color: backend.busy ? Theme.warn : Theme.ready; anchors.verticalCenter: parent.verticalCenter }
                     MicroLabel { text: backend.busy ? qsTr("BUSY") : qsTr("READY"); font.pixelSize: 8; font.letterSpacing: .8; color: backend.busy ? Theme.warn : Theme.ready }
                 }
+            }
+            LiquidButton {
+                objectName: "premiumAction"
+                text: qsTr("Premium")
+                iconSource: Icons.icon(Icons.animated, Theme.primaryText)
+                primary: true
+                onClicked: { settingsPanel.currentTab = 2; settingsPanel.open(); }
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Open project information and links")
             }
             CircleButton { text: qsTr("Preview collection"); onClicked: { window.navigatePage(12); collectionPage.preview(); } }
             WinControls { appWindow: window; barHeight: 32 }
@@ -319,16 +452,16 @@ ApplicationWindow {
         id: shell
         anchors.top: topbar.bottom; anchors.bottom: parent.bottom
         anchors.left: rail.right; anchors.right: parent.right
-        anchors.leftMargin: 32; anchors.rightMargin: 32; anchors.bottomMargin: 22
+        anchors.leftMargin: 24; anchors.rightMargin: 24; anchors.bottomMargin: 18
         visible: auth.authorized
         spacing: 10
         UpdateBanner { Layout.fillWidth: true; Layout.preferredHeight: visible ? implicitHeight : 0 }
         StackLayout {
             id: pages
-            currentIndex: 12
+            currentIndex: 0
             objectName: "studioPageStack"
             Layout.fillWidth: true; Layout.fillHeight: true
-            LazyFeature { objectName: "studioDashboardLoader"; pageIndex: 0; currentPage: pages.currentIndex; authorized: auth.authorized; pageSource: Qt.resolvedUrl("pages/DashboardPage.qml"); onNotify: (msg) => toast.show(msg); onNavigate: (index) => window.navigatePage(index) }
+            LazyFeature { objectName: "studioDashboardLoader"; pageIndex: 0; currentPage: pages.currentIndex; authorized: auth.authorized; backdropSource: ambientBackdrop; pageSource: Qt.resolvedUrl("pages/DashboardPage.qml"); onNotify: (msg) => toast.show(msg); onNavigate: (index) => window.navigatePage(index) }
             LazyFeature { objectName: "featureTheme"; pageIndex: 1; currentPage: pages.currentIndex; authorized: auth.authorized; pageSource: Qt.resolvedUrl("pages/ThemePage.qml"); onNotify: (msg) => toast.show(msg); onNavigate: (index) => window.navigatePage(index) }
             LazyFeature { objectName: "featureResources"; pageIndex: 2; currentPage: pages.currentIndex; authorized: auth.authorized; pageSource: Qt.resolvedUrl("pages/ResourcesPage.qml"); onNotify: (msg) => toast.show(msg); onNavigate: (index) => window.navigatePage(index) }
             LazyFeature { objectName: "featureFps"; pageIndex: 3; currentPage: pages.currentIndex; authorized: auth.authorized; pageSource: Qt.resolvedUrl("pages/FpsPage.qml"); onNotify: (msg) => toast.show(msg); onNavigate: (index) => window.navigatePage(index) }
